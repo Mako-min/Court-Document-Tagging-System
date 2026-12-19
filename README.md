@@ -1,183 +1,201 @@
-# 明理 · 裁判文书论证结构标注系统
+# 明理 · 法律论证标注与教学支持系统
 
-小组合作网页作业。围绕裁判文书中的事实、规范与裁判结论，完成命题标注、关系建立、人工复核与成果导出。
+用于裁判文书的独立标注、多人裁定、成果交换与教学练习。协作版使用 Vue 3、Spring Boot、MyBatis 和 MySQL。初始数据为虚构案例，适合本地课程演示。请使用脱敏材料。
 
-**当前阶段：仅实现前端。** 项目使用 Vue 3、HTML、CSS、JavaScript，没有后端服务或数据库。示例文书与分歧均为虚构；模拟登录、角色与任务分配不提供真实认证、权限隔离或多人协作。
+## 先在 Windows 上运行
 
-## 快速启动（Windows 推荐）
+**本机已构建的工作区或解压后的运行包**可以直接双击 `启动完整系统.cmd`。需要 Java 21 和 MySQL Server 8 的本机程序。运行包内含带页面的 JAR，不需要 Node、Maven 或 Docker。通过 Git 克隆的源码不含 JAR，请先按下文构建，或使用 Docker Compose。
 
-1. 首次使用先安装 [Node.js 24 LTS](https://nodejs.org/)；已经安装受支持版本的同学可以跳过。
-2. 下载并解压完整项目，双击根目录中的 **`启动网页.cmd`**。
-3. 脚本会检查环境、自动安装依赖，然后打开浏览器。进入登录页后，点击 **“一键体验演示空间”** 即可查看网页。
+1. 启动器从 `JAVA_HOME`、常见 JDK 目录、本机 PyCharm 的 Java 运行时或 PATH 查找 Java，从 `MYSQL_HOME`、系统安装目录或 PATH 查找 MySQL。MySQL 的 bin 目录需同时有 `mysqld.exe` 和 `mysqladmin.exe`。若自动探测失败，将两个环境变量分别指向 Java 和 MySQL 的安装根目录。
+2. 启动器仅监听本机，在 `%LOCALAPPDATA%\MingliCourt` 创建独立数据目录，在 33681 端口启动独立 MySQL 实例。它不会连接或修改已有 3306 实例。首次启动会生成数据库凭据，完成迁移后初始化七个示例账号和 T01 任务。
+3. 等窗口显示初始密码并打开 [本机工作台](http://127.0.0.1:18081)。首次可用大写账号 `A` 登录。若浏览器没有自动打开，手动访问同一地址。点击右上角姓名可以修改个人密码，已修改的密码优先于初始密码。
+4. 使用期间保留窗口。结束时回到窗口按回车，等待数据库正常停止。直接关闭窗口可能留下后台进程。重复启动保留原数据。端口冲突时先检查已有窗口，或使用下方命令指定空闲端口。
 
-首次启动或依赖更新后需要联网安装，后续通常可以直接打开。使用期间请保留启动窗口；关闭窗口或按 `Ctrl+C` 即可停止服务。浏览器未自动打开时，复制窗口中显示的本地地址访问。默认端口为 `5173`，被占用时会自动选择其他空闲端口；避免重复启动即可保持地址稳定，本地演示数据按地址分别保存。
-
-**为什么不直接双击 HTML？** 本项目是 Vue 模块化工程，根目录的 `index.html` 是开发入口，需要构建工具处理 `.vue` 文件。双击 `启动网页.cmd` 就是本项目对应的一键启动方式，无需手动执行终端命令，也不需要启动后端或数据库。
-
-macOS / Linux 用户安装 Node.js 后，可在项目目录执行 `npm start`，同样会自动准备依赖并打开网页。
-
-## 手动运行（开发时使用）
-
-需要 Node.js 20.19+ 或 22.12+，推荐 Node.js 24 LTS。
-
-```bash
-npm install
-npm run dev
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\local.ps1 -Port 18082 -DatabasePort 33682
 ```
 
-打开终端输出的本地地址，通常为 `http://127.0.0.1:5173`。首次进入登录页面，可点击“一键体验演示空间”，或输入任意姓名与至少 6 位密码。**请勿输入真实密码**，演示登录不保存密码。
+完整系统使用 MySQL 保存数据。旧版离线演示保存在浏览器中的草稿不会自动导入。
 
-```bash
-npm run build    # 生产构建，输出 dist/
-npm run preview  # 本地预览生产构建
-npm test         # 原文定位、关系与 SVG 转义等核心逻辑测试
-npm run format  # 统一源代码格式
-```
+## 五分钟演示核心流程
 
-路由采用 Hash 模式，静态服务器无需配置 history 回退。通过 Vite 或静态 HTTP 服务器访问，不要直接双击源代码中的 HTML 文件。
+| 登录名 | 身份         | 可试的操作                                         |
+| ------ | ------------ | -------------------------------------------------- |
+| A、B   | 标注员甲、乙 | 分别查看个人标注集，核对并提交关系图示             |
+| C      | 裁定者       | 比对正式提交，处理分歧，复核图示并定稿             |
+| ADMIN  | 项目负责人   | 管理账号、文书、指南、任务、试标、质量反馈和审计   |
+| E      | 领域专家     | 处理分派给自己的疑难事项，要求补充或给出结论与依据 |
+| T      | 教师         | 导入定稿 JSON，核对标准图，发布练习，查看进度      |
+| S      | 学生         | 学习、保存个人练习、提交后对照标准结果             |
 
-## 顶部菜单
+示例账号初始共用本机生成或部署时指定的 `SEED_PASSWORD`。多用户演示前请分别改密，或由负责人创建新账号。建议用不同浏览器配置文件分别登录甲、乙和裁定者，同一浏览器的普通标签页会共享会话。
 
-| 菜单       | 页面内容与已实现交互                                                                                                       |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| 任务管理   | 统计卡片、关键词搜索、状态筛选、我的任务、排序、分页、任务创建与详情、成员选择、任务删除                                   |
-| 文书管理   | 案由与状态筛选、原文预览、UTF-8 TXT 上传、手动录入、进入标注、文书删除                                                     |
-| 标注工作台 | 文书目录、原文查找、选区标注、四类标签、GM 子类型、备注、原文定位、撤销/重做、手动保存、提交检查、关系添加与删除、关系图示 |
-| 冲突裁定   | 预置分歧比对、采用或自定义标签、裁定说明、标注概览、完成复核、已完成文书查看                                               |
-| 结果导出   | 任务与文书选择、草稿选项、JSON 预览与下载、单文书 SVG 图示下载、文件命名、最近导出记录                                     |
-| 标签指南   | 四类命题定义与示例、五类关系说明、标注约定、五步操作说明和保存快捷键                                                       |
+1. 用 A 进入「任务管理 → 进入工作台」。T01 的 D01 已完成指南确认、统一切割和要素复核。第 7 版草稿显示 P1「被告已签收货物」支持 P2「被告应支付货款」。勾选「已核对图示」，提交并记下回执。修改关系后要保存并重新生成图示。
+2. 用 B 提交同一篇文书。乙的局部编号为 Q7、Q8，示例关系是「反对」。标注员无法从个人接口读取对方的草稿。
+3. 用 C 进入「比对与裁定」，点击「比对最新提交」，选择候选并填写理由。也可修改结果、排除该项或转给 E。确认关系后按裁定版生成图示，核对对象、方向和角色，确认定稿。
+4. C 或该任务创建者在「查看成果」下载同一版本的 JSON、SVG、PNG。多篇任务要等全部文书定稿才能导出。A、B 可在「个人对照」查看原始提交和定稿的差异。
+5. T 在「教学练习」导入 JSON，预览后确认新建副本，选中该成果，核对图示并分配给 S。S 完成练习后可看标准答案。T 看到的是提交人数和已交版本，学生草稿不进入统计。
 
-右上角头像菜单提供退出登录与演示数据重置。页面适配桌面、平板和手机，窄屏顶部菜单和大表格支持横向滚动。
+## 从空白材料创建任务
 
-## 前端架构
+- ADMIN 在「文书与指南」上传 UTF-8 TXT、DOCX 或可提取文字的 PDF，也可直接录入文本。每个文件最多 10 MiB，正文最多 100,000 个 Unicode 码点。纯扫描件请先转换为文字。系统提示重复文件和重复案号，用户决定是否继续。
+- 填写标题、案号、法院和案由。系统尝试在「本院认为」与「判决如下」之间确定候选范围。人工调整起止位置后点击「按区间取文」，核对校正稿再确认。每次校正保留独立版本，过往任务仍使用原绑定版本。
+- 可使用示例指南 G03，或上传自己的指南，核对 JSON 中的要素类别、子类型和五类关系规则后发布。关系槽按来源在前、目标在后排列，`either` 可引用命题或其他关系，`variadic` 允许额外前提。新版指南不会替换历史任务的指南。
+- 在「创建任务」按篇选择确认稿、至少两名不同标注员和一名裁定者。选择「独立试标」可以单独收集分歧，负责人可查看差异并记录指南校准意见。
+- 正式标注员先确认任务绑定的指南，再依次提交个人切割、要素和关系。裁定者在各阶段比对个人正式提交，确认统一切割、复核要素、确认关系。每篇至少两人提交可比对，本实现要求已分配的全部标注员交齐后推进阶段。
+- 切割只统计内部边界。两人一致性等于交集大小除以并集大小，都为空时记 100%。多人取所有两两组合的最低原始值，必须严格大于 80%。若未达标，由裁定者发布反馈，成员修订再交。反馈对本篇成员可见，避免在公开反馈中泄露个人答案。
+- 工作台停笔约 900 毫秒后自动保存，手动保存与自动保存使用同一队列。版本冲突时先核对服务端草稿再选择。提交结果不明确时保留页面，使用「查询提交状态」或「原请求重试」。重新打开页面可恢复最后一次已持久化的草稿并查看提交历史。
+
+## 架构与代码位置
 
 ```text
-启动网页.cmd                # Windows 双击启动入口
-scripts/start.mjs            # 检查环境、安装依赖、启动并打开网页
-public/
-  favicon.svg                # 站点图标
-src/
-  main.js                    # Vue 应用入口
-  App.vue                    # 顶部导航、账户菜单、全局提示
-  styles.css                 # 统一视觉规范与响应式布局
-  router/index.js            # 页面路由、演示登录拦截
-  views/
-    LoginView.vue            # 登录及一键体验
-    TasksView.vue            # 任务管理
-    DocumentsView.vue        # 文书管理
-    WorkbenchView.vue        # 原文选区、标注编辑、关系、提交
-    ReviewView.vue           # 人工复核
-    ExportView.vue           # 数据与图示导出
-    GuideView.vue            # 标签指南、帮助
-  components/                # 图标、弹窗、状态、空状态、论证图
-  stores/workspace.js        # 共享响应式状态、保存事务、任务状态汇总
-  services/api.js            # 模拟数据接口，后端接入的主要替换点
-  data/seed.js               # 虚构演示数据、标签与关系定义
-  utils/annotation.js        # 偏移校验、选区重叠检查、ID、下载
-  utils/graph.js             # 论证图布局及安全 SVG 导出
-tests/annotation.test.js     # 核心数据逻辑测试
+浏览器  Vue 3 + Vue Router + Vite
+   │  同源 /api，HTTP 会话 Cookie
+   ├─ Compose 部署  Nginx 终止 TLS 并转发 /api
+   └─ Windows 本机  Spring Boot 同时提供静态页面
+                      │
+              Spring Boot 分层单体
+       任务 ── 标注 ── 裁定 ── 成果与教学
+                      │
+             MyBatis + MySQL InnoDB
+                原件目录 / 文件卷
 ```
 
-数据流：`页面组件 → workspace store → api 适配层 → 浏览器存储`。页面不直接访问数据库；后端接入时将 `api.js` 替换为 HTTP 实现，并把当前整体保存拆分为按资源的增删改查。错误应统一抛出，由状态层或页面反馈给用户。
+| 位置                                                     | 责任                                                                        |
+| -------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `src/online/`                                            | 协作版入口、会话、任务和材料、编辑器、自动保存、比对、教学、SVG 与 PNG 下载 |
+| `src/views/`、`src/stores/`                              | 保留的离线原型，登录页与协作版共用                                          |
+| `backend/src/main/java/court/Web.java`                   | 登录、注销、账号、BCrypt、会话检查、错误映射与审计                          |
+| `court/task/`                                            | 原件与正文版本、指南、任务、成员、学习确认和授权查询                        |
+| `court/annotation/`                                      | 按篇按人隔离的草稿、版本、要素与有序关系、图示、提交策略、回执              |
+| `court/review/`                                          | 切割一致性、按区间对齐、差异与来源映射、专家转办、关系裁定、定稿            |
+| `court/learning/`                                        | 成果导出、导入校验与副本、独立试标、教师标准与学生作答                      |
+| `backend/src/main/resources/db/migration/V1__schema.sql` | 33 张业务表的主外键、索引、唯一约束和检查约束                               |
+| `backend/src/main/resources/demo.sql`、`court/Seed.java` | 首次空库示例数据与密码散列，重启不覆盖现有业务记录                          |
+| `compose.yaml`、`deploy/nginx.conf`、前后端 Dockerfile   | 本地 HTTPS 部署、健康检查、数据库卷和原件卷                                 |
 
-Vue 组件统一使用 `<script setup>` 与 Composition API，JavaScript 使用单引号和分号。公共 UI 放在 `components`，纯逻辑放在 `utils`。使用 Prettier 统一格式，没有引入 UI 组件库；图标来自 Lucide，字体使用系统回退，不依赖外部字体服务。
+### 数据与事务约定
 
-### 本地状态与标注模型
+- MySQL 使用 InnoDB、utf8mb4、UTC 时间。浏览器和 Java 均按 Unicode 码点解释版本正文中的左闭右开区间，保留换行、空白和标点。
+- 每份草稿指向不可变版本。保存时按修订号检查并创建本阶段的新快照，关系对象另存有序引用和外键。比对输入、差异列表、逐项裁定理由及来源映射结合关系表和 JSON 快照保存。图示在服务器记录节点、连线、角色和来源关系版本，浏览器负责布局和图像编码。
+- 正式提交使用 READ COMMITTED。先查篇级成员授权并锁定本人标注集、阶段草稿，再检查同号请求、修订号、阶段、正文、指南、对象与图示来源。提交和审计在同一事务内完成。数据库以 `(set_id, request_id)`、`(set_id, stage, source_revision)` 两组唯一键防止重复登记。
+- 提交摘要按对象键排序并保留数组顺序、空值和原文字符后计算 SHA-256。首次成功响应 201，同号同内容返回原回执和 200。同号不同内容或同一修订换号返回 409。查询只读，已授权但尚未找到返回 404。
+- 切割、要素、关系、图示复核、定稿分别对应 `CUT`、`ELEMENT`、`RELATION`、`GRAPH`、`FINAL`。已提交版本保留，裁定和教学不会回写原个人结果。
 
-- `localStorage['mingli-demo-v1']`：任务、文书、标注、关系、裁定和导出记录；同浏览器共享，刷新后保留。
-- `sessionStorage['mingli-session-v1']`：当前标签页的演示姓名与角色，不保存密码。切换用户不会产生独立的数据空间。
-- 工作台使用独立草稿及最多 50 步撤销记录；点击“保存草稿”或 `Ctrl/Cmd + S` 保存。路由跳转、退出登录和关闭页面时检查未保存内容。
-- `annotations[]`：`{ id, start, end, text, label, subtype, note }`。
-- `relations[]`：`{ id, sources: string[], target, type }`。组合关系 `J` 支持多个起点；其他类型使用一个起点。
-- 偏移基于规范化原文的 **UTF-16 code unit**：`start` 包含、`end` 不包含，应满足 `text.slice(start, end) === annotation.text`。导入时统一为 LF 换行并去除全文首尾空白，保存后原文固定。
-- 第一版禁止重叠标注；删除命题时连带删除引用关系；检查原文偏移、标签、GM 子类型与关系端点后才能提交。
-- 文书状态：`未开始 → 标注中 → 待裁定 → 已完成`。提交后只读，裁定页可以修改分歧标签。前端不生成真实的多人分歧。
-- 任务状态由文书状态汇总；演示进度按未开始 0%、有草稿 50%、已提交或完成 100%计算，任务详情中有明确说明。
-- 每份文书当前只属于一个任务。删除任务保留文书；已关联任务的文书不可直接删除。
+### 常用接口
 
-标签：`SF` 个别事实判断、`GF` 一般事实判断、`SM` 个别规范判断、`GM` 一般规范判断。关系：`S` 支持、`A` 反对、`J` 组合、`M` 匹配、`I` 同一。指南版本固定为 `v1.0`。
+写请求携带 `X-Mingli: 1`，JSON 使用 UTF-8、snake_case。上传使用 multipart 字段 `file`。服务端从会话确定身份，禁止通过请求体选择操作者。以下 `{base}` 表示 `/api/tasks/{task}/documents/{doc}/annotation-sets/{set}`。
 
-## 演示与验证流程
+| 方法与路径                                                    | 用途                                                       |
+| ------------------------------------------------------------- | ---------------------------------------------------------- |
+| GET /api/health                                               | 迁移和初始化完成后检查数据库                               |
+| POST /api/auth/login、GET /api/auth/me、POST /api/auth/logout | 账号密码、当前身份、注销                                   |
+| GET /api/tasks、POST /api/tasks、POST /api/tasks/{task}/ack   | 授权列表、创建和指南确认                                   |
+| GET {base}、PUT {base}/draft                                  | 本人工作台、阶段草稿与修订号                               |
+| POST {base}/graphs                                            | 按已保存的关系版本生成图示                                 |
+| POST {base}/submissions                                       | 提交完整快照、请求号和版本引用                             |
+| GET {base}/submissions/by-request/{request_id}                | 回查原回执                                                 |
+| POST /api/tasks/{task}/documents/{doc}/comparisons            | 比对当前阶段各人的最新正式提交                             |
+| POST /api/tasks/{task}/documents/{doc}/relation-decisions     | 确认关系裁定并生成独立结果                                 |
+| POST /api/tasks/{task}/documents/{doc}/review-graph、finalize | 生成裁定图、确认或退回                                     |
+| POST /api/results/{id}/export?format=json                     | 核对导出权限并返回同版数据，也可传 svg 或 png 供浏览器编码 |
+| POST /api/imports、POST /api/imports?confirm=true             | 预览校验、确认新建副本                                     |
 
-1. 一键登录，查看首页统计与任务筛选。
-2. 在文书管理手动录入一份文书，或上传 1 MB 以内、正文不超过 100,000 字的 UTF-8 TXT。
-3. 新建任务，选择刚导入的文书及成员。
-4. 进入工作台，选取原文片段添加标签；标注两个以上命题后添加关系，检查关系图。
-5. 修改后使用撤销/重做，保存并刷新验证持久化；未保存直接跳转可验证离开提醒。
-6. 通过检查并提交，在裁定页核对结果后完成复核。
-7. 选择文书导出 JSON 或单份 SVG。JSON 保留全文、原文偏移、标签、关系与指南，SVG 节点展示摘要并通过 `title` 保留完整命题。
-8. 使用预置“物业服务”任务体验两位成员之间的标签分歧裁定。
+完整请求体、顺序和预期响应见 [接口回归脚本](scripts/integration.mjs)。常见失败包括 400 必填字段缺失、401 会话无效、403 权限不足、409 修订冲突或阶段未开放、422 快照或图示不匹配和 500 存储失败。
 
-## 后端 TODO（后续组员）
+## Docker Compose 部署
 
-以下为**建议接口契约，尚未实现**，可在分工时协商调整。真实用户身份由服务端确定，不能信任前端传入的角色。
+准备 Docker Desktop 的 Linux 容器模式或 Docker Engine 与 Compose v2，另备 mkcert。本机部署只映射 `127.0.0.1:8443`。首次构建需要访问镜像仓库、npm 和 Maven Central。
 
-| 接口                                                                | 用途                                         |
-| ------------------------------------------------------------------- | -------------------------------------------- |
-| `POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me` | 真实登录、退出与当前用户                     |
-| `GET /api/workspace`                                                | 工作空间摘要；数据量增长后改为分页、按需查询 |
-| `GET/POST /api/tasks`、`GET/PATCH/DELETE /api/tasks/:id`            | 任务 CRUD、成员分配与进度                    |
-| `GET/POST /api/documents`、`GET/DELETE /api/documents/:id`          | 文书查询、上传、解析、删除                   |
-| `GET/PUT /api/documents/:id/annotations`                            | 读取与保存指定用户的命题、关系及版本         |
-| `POST /api/documents/:id/submit`                                    | 校验并提交独立标注版本                       |
-| `GET /api/tasks/:id/conflicts`                                      | 汇集独立版本，计算命题、标签、关系分歧       |
-| `POST /api/conflicts/:id/resolve`                                   | 保存裁定标签、理由、裁定者与版本             |
-| `POST /api/documents/:id/finalize`                                  | 校验复核结果，锁定最终版本                   |
-| `GET /api/guides/:version`、`POST /api/exports`                     | 版本化指南及服务端批量导出                   |
+1. 在项目根目录首次执行以下命令。已有配置时保留原文件。用三个不同的随机长密码填写 `.env` 中的 `MYSQL_ROOT_PASSWORD`、`DB_PASSWORD`、`SEED_PASSWORD`。示例账号密码至少 10 个字符、最多 72 个 UTF-8 字节。建议使用 24 位以上随机字母数字。密码、私钥和原件均不提交 Git。
 
-- [ ] 登录认证、密码哈希、会话、退出失效及按任务角色进行服务端授权。
-- [ ] 任务创建者、标注者、裁定者的权限边界；独立结果提交前的可见性隔离。
-- [ ] TXT/PDF/Word 文件存储与解析、原文提取与校正、文件类型及大小校验。
-- [ ] 标注按用户独立保存；版本号或 ETag 防止并发覆盖，保存与提交使用事务。
-- [ ] 服务端校验字符偏移、标签版本、关系端点、组合关系和裁定状态迁移。
-- [ ] 统一 UTF-16 偏移约定；Python 等后端需转换字符计数，包含 emoji 的原文尤其需要测试。
-- [ ] 多人结果比对、人工修改与退回、裁定理由、操作审计与成员进度。
-- [ ] Excel、PNG/JPG、打包下载、下载记录、成果再导入。
-- [ ] 可选扩展：教学练习、智能标注建议、关系图拖拽/缩放、嵌套关系。
-
-保存标注的建议请求结构：
-
-```json
-{
-  "baseVersion": 3,
-  "guideVersion": "v1.0",
-  "annotations": [
-    {
-      "id": "P1",
-      "start": 0,
-      "end": 5,
-      "text": "被告已付款",
-      "label": "SF",
-      "subtype": "",
-      "note": ""
-    }
-  ],
-  "relations": []
-}
+```powershell
+Copy-Item .env.example .env
+New-Item -ItemType Directory -Force certs
+mkcert -install
+mkcert -cert-file certs/localhost.pem -key-file certs/localhost-key.pem localhost 127.0.0.1
 ```
 
-服务端返回持久化版本号与保存时间；版本冲突建议返回 HTTP 409，页面保留本地草稿并引导用户处理冲突。
+2. 校验配置并启动。待 db、api、web 都健康后打开 [HTTPS 工作台](https://localhost:8443)。端口冲突时修改 `WEB_PORT`。初始账号密码只在首次空库初始化时生效。
 
-## 数据库 TODO（后续组员）
+```powershell
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail 100 api
+```
 
-尚未选择或建立数据库。建议先明确以下实体与关系，再结合课程要求选型：
+3. 日常停止使用 `docker compose down`，再次启动使用 `docker compose up -d`。项目名固定为 `court-tagging`。不要在需要保留数据时附加 `-v`，该参数会删除数据卷。更改已有数据库的密码需同步修改 MySQL 账号与部署配置。
 
-| 表 / 实体                    | 主要字段与约束                                                 |
-| ---------------------------- | -------------------------------------------------------------- |
-| users                        | ID、账号、显示名、密码哈希、状态；账号唯一                     |
-| tasks / task_members         | 任务说明、截止日期、指南版本；任务-用户-角色关联               |
-| documents / task_documents   | 标题、案号、法院、案由、原文、文件位置、文本哈希；任务文书关联 |
-| annotation_sets              | 文书、标注者、版本、状态、提交时间；保存完整独立版本           |
-| annotations                  | 标注集、命题 ID、起止偏移、原文片段、标签、子类型、备注        |
-| relations / relation_sources | 关系类型、终点、多个起点；端点必须属于同一个标注集             |
-| conflicts / adjudications    | 分歧来源版本、候选结果、裁定标签、理由、裁定者与时间           |
-| guides / label_definitions   | 版本化标签体系与关系定义；任务固定引用某一版本                 |
-| exports / audit_logs         | 导出人、范围、格式、文件、时间；关键操作历史                   |
+### 持久化与备份
 
-- [ ] 设计主外键、索引、唯一约束与级联策略，禁止产生悬空关系。
-- [ ] 区分标注者独立版本与最终裁定版本，避免直接覆盖历史。
-- [ ] 定义任务/文书删除策略、备份恢复及上传文件清理策略。
-- [ ] 编写数据库迁移和测试数据，使用环境变量管理连接配置，不提交密钥。
-- [ ] 文书原文一经标注应固定；需要改文时创建新版本，避免原文偏移失效。
+- Compose 的 `db_data` 保存 MySQL 数据，`app_files` 保存 `/srv/court/files` 原件。备份时暂停写入，将数据库和原件作为同一批次保存。以下命令将 SQL 文件先写入容器，再复制到主机，避免 Windows PowerShell 重定向改变编码。
+- Windows 独立启动器请在正常停止后备份整个 `%LOCALAPPDATA%\MingliCourt`。凭据文件使用当前 Windows 用户的 DPAPI 保护。整目录备份适合同机同用户恢复，跨机器迁移请使用数据库逻辑备份和原件副本，勿只复制密文凭据。
 
-当前浏览器存储只是前端演示用适配器，不应直接作为正式数据库结构或生产认证方案。
+```powershell
+New-Item -ItemType Directory -Force backup
+docker compose stop web api
+docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump --single-transaction --no-tablespaces --set-gtid-purged=OFF -u"$MYSQL_USER" "$MYSQL_DATABASE" > /tmp/court.sql'
+docker compose cp db:/tmp/court.sql ./backup/court.sql
+docker compose cp api:/srv/court/files ./backup/files
+docker compose start api web
+```
+
+恢复时使用新的空库和独立文件卷，先导入 SQL 并还原原件目录，再启动 API，检查 Flyway 历史、原文、草稿、回执和定稿图来源。升级数据库结构时新增有序迁移，保留已经执行的脚本及校验值。
+
+## 从源码开发与构建
+
+使用 Java 21、Maven 3.9、Node.js 24 和 MySQL 8。项目根目录执行以下命令。前端构建须先于本机 JAR 打包，Maven 会将 `dist` 放入 JAR 静态目录。原生 Windows 启动器会自动准备专用数据库。
+
+```powershell
+npm ci
+npm run build
+mvn -s backend/settings.xml -f backend/pom.xml clean package
+.\启动完整系统.cmd
+```
+
+也可自行准备数据库，下面的 SQL 在目标 MySQL 上由有建库权限的管理员一次性执行。请替换占位密码，使用新的库和独立业务账号。
+
+```sql
+CREATE DATABASE court_tagging CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+CREATE USER 'court'@'localhost' IDENTIFIED BY '<数据库专用密码>';
+GRANT ALL ON court_tagging.* TO 'court'@'localhost';
+```
+
+```powershell
+$env:DB_HOST = '127.0.0.1'
+$env:DB_PORT = '3306'
+$env:DB_NAME = 'court_tagging'
+$env:DB_USER = 'court'
+$env:DB_PASSWORD = '<数据库专用密码>'
+$env:SEED_PASSWORD = '<演示账号初始密码>'
+$env:SERVER_ADDRESS = '127.0.0.1'
+$env:APP_FILES = "$PWD\court-files"
+java -jar backend/target/mingli-1.0.0.jar
+```
+
+默认后端地址为 [http://127.0.0.1:8080](http://127.0.0.1:8080)。另开终端执行 `npm run dev` 进行热更新，Vite 将 `/api` 转发到 8080。如使用本机启动器提供的后端，先设置 `$env:API_TARGET = 'http://127.0.0.1:18081'` 再启动 Vite。原生 Java 进程读取环境变量，Compose 才会自动读取根目录 `.env`。
+
+## 测试与验收边界
+
+```powershell
+npm test
+mvn -s backend/settings.xml -f backend/pom.xml test
+```
+
+接口回归会新建样例数据，仅在**独立测试库**执行。先用上面的环境变量启动一套新的测试服务，确保七个示例账号仍使用同一个测试密码。在执行脚本的终端设置同样的 `SEED_PASSWORD`。
+
+```powershell
+$env:TEST_API = 'http://127.0.0.1:8080/api'
+$env:CONFIRM_TEST_DB = 'yes'
+npm run test:api
+```
+
+本机验证环境包括 Java 21.0.9、Maven 3.9.11、Node 24.14.0、MySQL 8.0.46 和 Edge。已验证空库迁移、重启、自动保存、两个用户各阶段的并发重发与越权拒绝、旧图拦截、裁定和专家闭环、三种格式下载、再导入、练习与试标。另在独立库模拟提交写入后审计失败，确认事务整体回滚。Compose v2.39.4 通过配置校验，本机未运行 Docker 引擎，容器构建和 TLS 全链路仍需在目标主机验证。
+
+### 当前实现与验收范围
+
+- 课程演示按单实例部署，登录会话保存在服务进程，重启后需重新登录。原型的浏览器缓存不会自动迁移。初始账号、共享示例密码与本地证书仅适合受控演示环境。
+- 指南高级规则和裁定结果的人工改写使用 JSON 编辑。比对默认取每人最新正式版本。当前以整阶段快照留存每次修订，部分列表由前端分页，批量长期使用前需评估空间与查询开销。
+- 导出日志记录服务端授权和取数，浏览器负责生成图像与落盘。网络中断时可按同一成果重新下载。待确认提交的原请求保留在当前页面，关闭页面后请先查个人提交历史。
+- 还未完成需求书规定的千篇文书、50 会话和 10 用户持续 15 分钟的负载验收，也没有覆盖全部文件规模与格式组合。功能联调结果不能替代这些性能结论。

@@ -12,10 +12,15 @@ const role = ref('标注者');
 const showPassword = ref(false);
 const error = ref('');
 const loading = ref(false);
+const props = defineProps({ authenticate: Function });
 async function login(demo = false) {
   error.value = '';
   loading.value = true;
   try {
+    if (props.authenticate) {
+      await props.authenticate(username.value, password.value);
+      return;
+    }
     workspace.user = await api.login(
       demo
         ? { username: '林同学', password: 'demo123', role: '标注者' }
@@ -94,7 +99,7 @@ async function login(demo = false) {
     <section class="login-panel">
       <span class="login-edition">
         COURT DOCUMENT WORKSPACE
-        <span>前端演示版</span>
+        <span>{{ authenticate ? '协作工作空间' : '前端演示版' }}</span>
       </span>
       <div class="login-form-wrap">
         <span class="eyebrow">WELCOME BACK</span>
@@ -139,12 +144,14 @@ async function login(demo = false) {
             </div>
           </label>
           <label>
-            演示身份
-            <select v-model="role">
-              <option>标注者</option>
-              <option>任务创建者</option>
-              <option>裁定者</option>
-            </select>
+            <template v-if="!authenticate">
+              演示身份
+              <select v-model="role">
+                <option>标注者</option>
+                <option>任务创建者</option>
+                <option>裁定者</option>
+              </select>
+            </template>
           </label>
           <p v-if="error" class="form-error" role="alert">{{ error }}</p>
           <button class="button primary login-submit" :disabled="loading" type="submit">
@@ -152,23 +159,28 @@ async function login(demo = false) {
             <Icon name="ArrowRight" />
           </button>
         </form>
-        <div class="login-or">
-          <span></span>
-          或先了解一下
-          <span></span>
-        </div>
-        <button class="button demo-login" :disabled="loading" @click="login(true)">
-          <Icon name="Sparkles" />
-          一键体验演示空间
-        </button>
-        <p class="login-note">
-          <Icon name="Info" :size="15" />
-          <span>
-            当前为前端演示，任意姓名和至少 6 位密码即可登录。
-            <br />
-            请勿使用真实密码；演示身份仅影响界面展示。
-          </span>
+        <p v-if="authenticate" class="login-note">
+          请使用项目负责人分配的账号。登录后将按任务授权显示可操作的文书。
         </p>
+        <template v-else>
+          <div class="login-or">
+            <span></span>
+            或先了解一下
+            <span></span>
+          </div>
+          <button class="button demo-login" :disabled="loading" @click="login(true)">
+            <Icon name="Sparkles" />
+            一键体验演示空间
+          </button>
+          <p class="login-note">
+            <Icon name="Info" :size="15" />
+            <span>
+              当前为前端演示，任意姓名和至少 6 位密码即可登录。
+              <br />
+              请勿使用真实密码；演示身份仅影响界面展示。
+            </span>
+          </p>
+        </template>
       </div>
       <p class="login-copyright">明理 · 裁判文书论证结构标注系统</p>
     </section>

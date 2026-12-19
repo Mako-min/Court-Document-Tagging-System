@@ -63,6 +63,7 @@ try {
     throw new Error('端口应为 1–65535 的整数。');
   const server = await createServer({
     root,
+    mode: process.argv.includes('--demo') ? 'demo' : 'development',
     server: { host: '127.0.0.1', port, open: !process.argv.includes('--no-open') },
   });
   await server.listen();

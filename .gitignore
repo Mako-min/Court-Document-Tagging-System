@@ -3,3 +3,9 @@ dist/
 .env.local
 *.log
 .playwright/
+backend/target/
+court-files/
+backend/court-files/
+.env
+certs/
+release/

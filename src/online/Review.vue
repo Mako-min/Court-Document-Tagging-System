@@ -1,0 +1,294 @@
+<script setup>
+import { computed, ref, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
+import { api, stages, tell, uid, pretty, time } from './api';
+import Diagram from './Diagram.vue';
+const { task, doc } = useRoute().params;
+const path = '/tasks/' + task + '/documents/' + doc;
+const ws = ref(),
+  batch = ref(),
+  choices = ref([]),
+  cuts = ref(''),
+  reason = ref(''),
+  experts = ref([]),
+  expert = ref(''),
+  note = ref(''),
+  graph = ref(),
+  confirmed = ref(false),
+  busy = ref(false),
+  request = ref(),
+  selected = ref(0);
+const d = computed(() => ws.value?.document),
+  report = computed(() => batch.value?.report);
+async function load() {
+  ws.value = await api(path + '/review');
+  experts.value = await api('/users');
+  graph.value = null;
+  confirmed.value = false;
+}
+onMounted(load);
+async function compare() {
+  batch.value = await api(path + '/comparisons', {});
+  selected.value = 0;
+  request.value = null;
+  cuts.value = report.value.inputs[0].snapshot.boundaries?.join(',') || '';
+  choices.value = (report.value.differences || []).map((g) => ({
+    index: g.same ? 0 : '',
+    reason: g.same ? '经核对，候选一致' : '',
+    custom: pretty(g.candidates[0].result),
+  }));
+  await load();
+}
+async function decide() {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    const r = report.value;
+    const decisions = (r.differences || []).map((g, i) => {
+      const x = choices.value[i];
+      if (x.index === '') throw Error('请先处理 ' + g.difference_id);
+      const o = g.candidates[x.index];
+      return {
+        difference_id: g.difference_id,
+        candidates: g.candidates.map((o) => o.source),
+        action: o ? 'ADOPT' : x.index,
+        selected: o?.source || null,
+        reason: x.reason,
+        result: o ? o.result : x.index === 'MODIFY' ? JSON.parse(x.custom) : null,
+      };
+    });
+    const cmd = {
+      stage: r.stage,
+      comparison_id: batch.value.comparison_id,
+      expected_revision: batch.value.revision,
+      source_submission_ids: r.source_submission_ids,
+      guide_version_id: d.value.guide_version_id,
+      text_version_id: d.value.text_id,
+      segmentation_version_id: d.value.cut_id,
+      element_map: r.element_map,
+      decisions,
+      boundaries: cuts.value.trim() ? cuts.value.split(/[,，\s]+/).map(Number) : [],
+      reason: reason.value,
+    };
+    const content = JSON.stringify(cmd);
+    if (request.value?.content !== content) request.value = { id: uid(), content };
+    if (!confirm('确认全部处理意见并推进阶段？')) return;
+    await api(path + (r.stage === 'RELATION' ? '/relation-decisions' : '/decisions'), {
+      ...cmd,
+      request_id: request.value.id,
+    });
+    batch.value = null;
+    await load();
+    tell('已完成本阶段裁定');
+  } finally {
+    busy.value = false;
+  }
+}
+async function finish(back) {
+  await api(path + '/finalize', {
+    expected_revision: d.value.revision,
+    graph_version_id: graph.value?.graph_version_id,
+    confirmed: confirmed.value,
+    return: back,
+  });
+  await load();
+  tell(back ? '已退回关系裁定' : '已定稿，成果已锁定');
+}
+async function addNote() {
+  await api(path + '/notes', { content: note.value, expert_id: expert.value || null });
+  note.value = '';
+  await load();
+}
+async function reply(n) {
+  const content = prompt('填写补充材料或专家结论落实说明');
+  if (!content) return;
+  await api('/notes/' + n.note_id + '/replies', {
+    content,
+    action: n.status === 'ANSWER' ? 'CLOSED' : 'OPEN',
+  });
+  await load();
+}
+</script>
+<template>
+  <div class="stack" v-if="ws">
+    <div class="row spread">
+      <div>
+        <RouterLink to="/tasks" class="plain">← 任务管理</RouterLink>
+        <h1>{{ d.task_title }} · {{ stages[d.stage] }}</h1>
+        <p class="hint">{{ d.guide_version_id }} · {{ d.text_id }}</p>
+      </div>
+      <button class="button" @click="load">刷新进度</button>
+    </div>
+    <section class="box stack">
+      <h2>裁判理由</h2>
+      <p class="copy">{{ d.body }}</p>
+      <template v-if="!['FINAL', 'GRAPH'].includes(d.stage)">
+        <div class="row spread">
+          <span>
+            已交 {{ ws.submitted.length }} / {{ ws.assigned.length }}　未交
+            {{ ws.assigned.filter((x) => !ws.submitted.includes(x)).join('、') || '无' }}
+          </span>
+          <button class="button primary" @click="compare" :disabled="ws.submitted.length < 2">
+            比对最新提交
+          </button>
+        </div>
+      </template>
+      <RouterLink class="button primary" v-if="d.stage === 'FINAL'" to="/tasks">
+        返回任务查看定稿
+      </RouterLink>
+    </section>
+    <template v-if="report">
+      <div class="split">
+        <div class="box stack" v-for="r in report.inputs" :key="r.submission_id">
+          <h2>{{ r.submitted_by }} 的正式提交</h2>
+          <p class="hint">{{ r.submission_id }}</p>
+          <Diagram v-if="r.snapshot.relations" :data="r.snapshot" :guide="d.guide_version_id" />
+          <div v-for="e in r.snapshot.elements" :key="e.id" class="item">
+            {{ e.id }} · {{ e.type }} {{ e.subtype }} [{{ e.start }}, {{ e.end }})　{{ e.text }}
+          </div>
+          <div v-if="r.snapshot.boundaries">
+            边界 {{ r.snapshot.boundaries.join('、') || '无' }}
+          </div>
+        </div>
+      </div>
+      <section v-if="report.stage === 'CUT'" class="box stack">
+        <strong>最低切割一致性 {{ (report.minimum * 100).toFixed(2) }}% · 须严格超过 80%</strong>
+        <p v-for="p in report.pairs" :key="p.a + p.b">
+          {{ p.a }} / {{ p.b }}　交集 {{ p.common }} · 并集 {{ p.union }} ·
+          {{ (p.score * 100).toFixed(2) }}%
+        </p>
+        <label>
+          统一边界，使用逗号分隔
+          <input v-model="cuts" />
+        </label>
+        <label>
+          核对理由
+          <input v-model="reason" />
+        </label>
+      </section>
+      <section v-else class="box stack">
+        <h2>逐项核对 · {{ report.differences.filter((g) => !g.same).length }} 处差异</h2>
+        <div class="row">
+          <button
+            v-for="(g, i) in report.differences"
+            :key="g.difference_id"
+            class="button small"
+            :class="{ primary: selected === i }"
+            @click="selected = i"
+          >
+            {{ g.difference_id }} ·
+            {{ g.same ? '一致' : choices[i].index === '' ? '待处理' : '已选择' }}
+          </button>
+        </div>
+        <details v-if="report.stage === 'RELATION'">
+          <summary>定稿要素编号与原文范围</summary>
+          <p v-for="e in report.elements" :key="e.id">
+            {{ e.id }} · {{ e.type }} [{{ e.start }}, {{ e.end }}) {{ e.text }}
+          </p>
+        </details>
+        <div
+          v-for="(g, i) in report.differences"
+          :key="g.difference_id"
+          v-show="selected === i"
+          class="stack"
+        >
+          <label v-for="(c, j) in g.candidates" :key="j" class="item">
+            <span class="row">
+              <input type="radio" v-model="choices[i].index" :value="j" />
+              采纳 {{ c.source.join(' / ') }}
+            </span>
+            <strong>
+              {{ c.result.type }} ·
+              {{ c.result.text || c.result.objects.map((o) => o.object_id).join(' → ') }}
+            </strong>
+          </label>
+          <div class="row">
+            <label class="check">
+              <input type="radio" v-model="choices[i].index" value="MODIFY" />
+              修改结果
+            </label>
+            <label class="check">
+              <input type="radio" v-model="choices[i].index" value="OMIT" />
+              排除该项
+            </label>
+          </div>
+          <textarea
+            class="code"
+            v-if="choices[i].index === 'MODIFY'"
+            rows="9"
+            v-model="choices[i].custom"
+          />
+          <label>
+            协商意见与裁定理由
+            <input v-model="choices[i].reason" />
+          </label>
+        </div>
+      </section>
+      <button class="button primary" :disabled="busy || report.minimum <= 0.8" @click="decide">
+        确认本阶段结果
+      </button>
+    </template>
+    <section v-if="d.stage === 'GRAPH'" class="box stack">
+      <h2>复核裁定版图示</h2>
+      <button
+        class="button"
+        @click="
+          api(path + '/review-graph', {}).then((g) => {
+            graph = g;
+            confirmed = false;
+          })
+        "
+      >
+        按裁定版生成图示
+      </button>
+      <template v-if="graph">
+        <Diagram :data="ws.result" :guide="d.guide_version_id" />
+        <pre class="copy">{{ graph.graph.roles }}</pre>
+        <label class="check">
+          <input type="checkbox" v-model="confirmed" />
+          已核对对象范围、方向、角色和嵌套
+        </label>
+        <button class="button primary" @click="finish(false)" :disabled="!confirmed">
+          确认并锁定成果
+        </button>
+      </template>
+      <button class="button" @click="finish(true)">退回修正关系</button>
+    </section>
+    <section v-if="ws.comparisons.length" class="box stack">
+      <h2>质量反馈与专家裁决</h2>
+      <div class="row" v-if="d.stage !== 'FINAL'">
+        <input v-model="note" placeholder="公开反馈请勿包含个人答案，专家转办可附原始意见" />
+        <select v-model="expert">
+          <option value="">向本篇成员发布反馈</option>
+          <option v-for="p in experts" :key="p.user_id" :value="p.user_id">
+            {{ p.display_name }}
+          </option>
+        </select>
+        <button class="button" @click="addNote">记录或转办</button>
+      </div>
+      <div class="item" v-for="n in ws.notes" :key="n.note_id">
+        {{ n.content }} · {{ n.status }}
+        <p v-for="r in n.replies" :key="r.reply_id">{{ r.author }}　{{ r.content }}</p>
+        <button
+          class="button small"
+          v-if="['SUPPLEMENT', 'ANSWER'].includes(n.status)"
+          @click="reply(n)"
+        >
+          {{ n.status === 'ANSWER' ? '确认落实' : '补充材料' }}
+        </button>
+      </div>
+      <details>
+        <summary>查看历次比对与裁定依据</summary>
+        <details
+          v-for="item in [...ws.decisions, ...ws.comparisons]"
+          :key="item.decision_id || item.cmp_id"
+        >
+          <summary>
+            {{ time(item.decided_at || item.created_at) }} · {{ item.decision_id || item.cmp_id }}
+          </summary>
+          <pre class="copy">{{ pretty(item) }}</pre>
+        </details>
+      </details>
+    </section>
+  </div>
+</template>
