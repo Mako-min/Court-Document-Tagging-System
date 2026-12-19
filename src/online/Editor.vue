@@ -39,27 +39,20 @@ watch(
 );
 const chars = computed(() => Array.from(props.body));
 const parts = computed(() => {
-  const ends = new Set([
-    0,
-    chars.value.length,
-    ...(props.cut || []),
-    ...(data.value.boundaries || []),
-  ]);
+  const ends = new Set([0, chars.value.length, ...(props.cut || [])]);
   const elements = data.value.elements || [];
   for (const e of elements) {
     ends.add(e.start);
     ends.add(e.end);
   }
   const bounds = Array.from(ends).sort((a, b) => a - b);
-  return bounds
-    .slice(1)
-    .map((end, i) => ({
-      start: bounds[i],
-      end,
-      value: chars.value.slice(bounds[i], end).join(''),
-      boundary: (props.cut || data.value.boundaries || []).includes(end),
-      ids: elements.filter((e) => e.start <= bounds[i] && e.end >= end).map((e) => e.id),
-    }));
+  return bounds.slice(1).map((end, i) => ({
+    start: bounds[i],
+    end,
+    value: chars.value.slice(bounds[i], end).join(''),
+    boundary: (props.cut || []).includes(end),
+    ids: elements.filter((e) => e.start <= bounds[i] && e.end >= end).map((e) => e.id),
+  }));
 });
 function select() {
   const s = window.getSelection();
@@ -71,10 +64,6 @@ function select() {
   before.setEnd(range.startContainer, range.startOffset);
   const start = Array.from(before.toString()).length,
     end = start + Array.from(range.toString()).length;
-  if (props.stage === 'CUT') {
-    if (end > 0 && end < chars.value.length) selected.value = { end };
-    return;
-  }
   if (start < end) selected.value = { start, end, text: chars.value.slice(start, end).join('') };
 }
 function change(patch) {
@@ -88,14 +77,6 @@ function undo(from, to) {
   emit('update:modelValue', from.pop());
   selected.value = null;
   editId.value = '';
-}
-function toggle(end) {
-  const cuts = data.value.boundaries;
-  change({
-    boundaries: cuts.includes(end)
-      ? cuts.filter((x) => x !== end)
-      : [...cuts, end].sort((a, b) => a - b),
-  });
 }
 function mark() {
   if (!selected.value?.text?.trim()) return tell('请先在原文中选中文字');
@@ -204,127 +185,92 @@ function remove(id) {
         </button>
         <span class="hint">保留最近 30 步</span>
       </div>
-      <div v-if="stage === 'CUT'" class="box stack">
-        <h2>切割边界</h2>
-        <p class="hint">在原文点选或选中一段文字，将选区末尾设为边界。再次点击边界编号可移除。</p>
-        <button class="button" :disabled="!selected || locked" @click="toggle(selected.end)">
-          切换边界 {{ selected?.end }}
-        </button>
-        <button
-          class="button"
-          :disabled="locked"
-          @click="
-            change({
-              boundaries: chars.flatMap((c, i) =>
-                '。！？；'.includes(c) && i < chars.length - 1 ? [i + 1] : [],
-              ),
-            })
-          "
+
+      <div class="box stack">
+        <h2>
+          {{ stage === 'RELATION' ? '复核要素 · 只读' : '要素标注' }}　{{ data.elements.length }}
+        </h2>
+        <template v-if="stage !== 'RELATION' && !locked">
+          <div class="strip">
+            {{ selected?.text || '在左侧原文中选中文字，再指定类别与类型。' }}
+            <small v-if="selected">[{{ selected.start }}, {{ selected.end }})</small>
+          </div>
+          <div class="row">
+            <select v-model="form.category">
+              <option v-for="(_, c) in defs.categories" :key="c">{{ c }}</option>
+            </select>
+            <select v-model="form.type">
+              <option v-for="t in types" :key="t">{{ t }}</option>
+            </select>
+            <select v-if="subs.length" v-model="form.subtype">
+              <option v-for="s in subs" :key="s">{{ s }}</option>
+            </select>
+            <button class="button primary" @click="mark">
+              {{ editId ? '更新 ' + editId : '添加要素' }}
+            </button>
+            <button
+              class="plain"
+              v-if="editId"
+              @click="
+                editId = '';
+                selected = null;
+              "
+            >
+              取消
+            </button>
+          </div>
+        </template>
+        <div
+          v-for="e in data.elements"
+          :key="e.id"
+          class="item"
+          :class="{ selected: focus === e.id }"
         >
-          按句末标点预切割
-        </button>
-        <div class="row">
-          <button
-            class="button small"
-            v-for="b in data.boundaries"
-            :key="b"
-            :disabled="locked"
-            @click="toggle(b)"
-          >
-            {{ b }} ×
-          </button>
-        </div>
-        <div v-for="(end, i) in [...data.boundaries, chars.length]" :key="end" class="item">
-          {{ i + 1 }}　{{ chars.slice(data.boundaries[i - 1] || 0, end).join('') }}
+          <div class="row spread">
+            <button class="plain" @click="locate(e)">
+              {{ e.id }} · {{ e.type }} {{ e.subtype }}　[{{ e.start }}, {{ e.end }})
+            </button>
+            <div v-if="stage !== 'RELATION' && !locked">
+              <button class="plain" @click="edit(e)">编辑</button>
+              <button class="plain" @click="remove(e.id)">移除</button>
+            </div>
+          </div>
+          {{ e.text }}
         </div>
       </div>
-      <template v-else>
-        <div class="box stack">
-          <h2>
-            {{ stage === 'RELATION' ? '复核要素 · 只读' : '要素标注' }}　{{ data.elements.length }}
-          </h2>
-          <template v-if="stage !== 'RELATION' && !locked">
-            <div class="strip">
-              {{ selected?.text || '在左侧原文中选中文字，再指定类别与类型。' }}
-              <small v-if="selected">[{{ selected.start }}, {{ selected.end }})</small>
-            </div>
-            <div class="row">
-              <select v-model="form.category">
-                <option v-for="(_, c) in defs.categories" :key="c">{{ c }}</option>
-              </select>
-              <select v-model="form.type">
-                <option v-for="t in types" :key="t">{{ t }}</option>
-              </select>
-              <select v-if="subs.length" v-model="form.subtype">
-                <option v-for="s in subs" :key="s">{{ s }}</option>
-              </select>
-              <button class="button primary" @click="mark">
-                {{ editId ? '更新 ' + editId : '添加要素' }}
-              </button>
-              <button
-                class="plain"
-                v-if="editId"
-                @click="
-                  editId = '';
-                  selected = null;
-                "
-              >
-                取消
-              </button>
-            </div>
-          </template>
-          <div
-            v-for="e in data.elements"
-            :key="e.id"
-            class="item"
-            :class="{ selected: focus === e.id }"
-          >
-            <div class="row spread">
-              <button class="plain" @click="locate(e)">
-                {{ e.id }} · {{ e.type }} {{ e.subtype }}　[{{ e.start }}, {{ e.end }})
-              </button>
-              <div v-if="stage !== 'RELATION' && !locked">
-                <button class="plain" @click="edit(e)">编辑</button>
-                <button class="plain" @click="remove(e.id)">移除</button>
-              </div>
-            </div>
-            {{ e.text }}
-          </div>
-        </div>
-        <div v-if="stage !== 'ELEMENT'" class="box stack">
-          <h2>论证关系　{{ data.relations.length }}</h2>
-          <template v-if="!locked">
-            <select v-model="form.kind">
-              <option v-for="(_, k) in rules" :key="k">{{ k }}</option>
+      <div v-if="stage !== 'ELEMENT'" class="box stack">
+        <h2>论证关系　{{ data.relations.length }}</h2>
+        <template v-if="!locked">
+          <select v-model="form.kind">
+            <option v-for="(_, k) in rules" :key="k">{{ k }}</option>
+          </select>
+          <label v-for="(_, i) in form.refs" :key="i">
+            {{ i === form.refs.length - 1 ? '终点 · 结论' : '起点 · 前提' }}
+            <select v-model="form.refs[i]">
+              <option value="">选择对象</option>
+              <option v-for="o in choices(i)" :value="o.id" :key="o.id">
+                {{ o.id }} · {{ o.text || o.type }}
+              </option>
             </select>
-            <label v-for="(_, i) in form.refs" :key="i">
-              {{ i === form.refs.length - 1 ? '终点 · 结论' : '起点 · 前提' }}
-              <select v-model="form.refs[i]">
-                <option value="">选择对象</option>
-                <option v-for="o in choices(i)" :value="o.id" :key="o.id">
-                  {{ o.id }} · {{ o.text || o.type }}
-                </option>
-              </select>
-            </label>
-            <button class="button" v-if="rule?.variadic" @click="form.refs.unshift('')">
-              增加一个起点
-            </button>
-            <button class="button primary" @click="link">建立关系</button>
-          </template>
-          <div v-for="r of data.relations" :key="r.id" class="item row spread">
-            <span>
-              {{ r.id }} ·
-              {{
-                r.objects
-                  .slice(0, -1)
-                  .map((o) => o.object_id)
-                  .join(' + ')
-              }}　{{ r.type }} → {{ r.objects.at(-1).object_id }}
-            </span>
-            <button class="plain" v-if="!locked" @click="remove(r.id)">移除</button>
-          </div>
+          </label>
+          <button class="button" v-if="rule?.variadic" @click="form.refs.unshift('')">
+            增加一个起点
+          </button>
+          <button class="button primary" @click="link">建立关系</button>
+        </template>
+        <div v-for="r of data.relations" :key="r.id" class="item row spread">
+          <span>
+            {{ r.id }} ·
+            {{
+              r.objects
+                .slice(0, -1)
+                .map((o) => o.object_id)
+                .join(' + ')
+            }}　{{ r.type }} → {{ r.objects.at(-1).object_id }}
+          </span>
+          <button class="plain" v-if="!locked" @click="remove(r.id)">移除</button>
         </div>
-      </template>
+      </div>
     </section>
   </div>
 </template>

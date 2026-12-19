@@ -3,6 +3,8 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
 import { api, stages, tell, fail, uid, time, problem, pretty } from './api';
 import Editor from './Editor.vue';
+import Segmentation from './Segmentation.vue';
+import { segments } from '../utils/segmentation';
 import Compare from './Compare.vue';
 const { task, doc, set } = useRoute().params;
 const base = '/tasks/' + task + '/documents/' + doc + '/annotation-sets/' + set;
@@ -122,7 +124,12 @@ async function send(query = false) {
         throw Error('请先生成并核对当前版本的图示');
       if (
         !confirm(
-          '确认提交' +
+          (stage.value === 'CUT'
+            ? '当前已分为 ' +
+              (data.value.boundaries.length + 1) +
+              ' 段。提交后，裁定者会比对大家的分段。\n'
+            : '') +
+            '确认提交' +
             stages[stage.value] +
             '？\n' +
             d.value.task_title +
@@ -195,7 +202,11 @@ onBeforeUnmount(() => {
       <div>
         <RouterLink class="plain" to="/tasks">← 任务管理</RouterLink>
         <h1>{{ d.task_title }} · {{ stages[stage] }}</h1>
-        <p class="hint break">
+        <details v-if="stage === 'CUT'" class="hint break">
+          <summary>查看文书与指南版本</summary>
+          文书 {{ doc }}　正文 {{ d.text_id }}　指南 {{ d.guide_version_id }}
+        </details>
+        <p v-else class="hint break">
           {{ doc }}　指南 {{ d.guide_version_id }}　正文 {{ d.text_id }}　{{ d.cut_id || '' }}
         </p>
       </div>
@@ -215,7 +226,16 @@ onBeforeUnmount(() => {
     </div>
     <div v-if="conflict" class="box stack">
       <h2>版本冲突 · 以下为服务端草稿，请与当前输入核对</h2>
-      <pre class="copy">{{ pretty(conflict.snapshot) }}</pre>
+      <div v-if="stage === 'CUT' && conflict.snapshot?.boundaries" class="stack">
+        <p
+          v-for="(p, i) in segments(d.body, conflict.snapshot.boundaries)"
+          :key="p.start"
+          class="item"
+        >
+          第 {{ i + 1 }} 段　{{ p.text }}
+        </p>
+      </div>
+      <pre v-else class="copy">{{ pretty(conflict.snapshot) }}</pre>
       <div class="row">
         <button class="button" @click="load">放弃本页改动并重新载入</button>
         <button
@@ -267,7 +287,7 @@ onBeforeUnmount(() => {
             "
             @click="send()"
           >
-            提交阶段结果
+            {{ stage === 'CUT' ? '提交个人切割' : '提交阶段结果' }}
           </button>
         </div>
       </section>
@@ -278,7 +298,16 @@ onBeforeUnmount(() => {
             : '已绑定图示 ' + draft.graph_id
         }}　修改关系时可移除旧连线，再建立新连线。
       </div>
+      <Segmentation
+        v-if="stage === 'CUT'"
+        :key="generation"
+        :body="d.body"
+        :model-value="data.boundaries"
+        :locked="busy || !!pending"
+        @update:model-value="change({ boundaries: $event })"
+      />
       <Editor
+        v-else
         :key="generation"
         :stage="stage"
         :body="d.body"
@@ -294,7 +323,7 @@ onBeforeUnmount(() => {
     <template v-if="final">
       <p>浅橙色标出与定稿不同的要素或关系。</p>
       <details class="box">
-        <summary>切割边界与原始要素对照</summary>
+        <summary>分段与原始要素对照</summary>
         <div class="split">
           <div
             v-for="(cuts, i) in [
@@ -306,21 +335,22 @@ onBeforeUnmount(() => {
           >
             <h3>{{ i ? '统一切割' : '个人切割' }}</h3>
             <p v-if="!cuts">该阶段缺少可对照的结果</p>
-            <div class="row" v-else>
-              <span v-if="!cuts.length">无内部边界</span>
+            <div class="stack" v-else>
               <span
-                v-for="b in cuts"
-                :key="b"
-                class="tag"
+                v-for="(part, j) in segments(d.body, cuts)"
+                :key="part.start"
+                class="item"
                 :class="{
-                  warn: !(
-                    i
-                      ? history.find((h) => h.stage === 'CUT')?.snapshot.boundaries
-                      : ws.cut?.boundaries
-                  )?.includes(b),
+                  warn:
+                    j < cuts.length &&
+                    !(
+                      i
+                        ? history.find((h) => h.stage === 'CUT')?.snapshot.boundaries
+                        : ws.cut?.boundaries
+                    )?.includes(part.end),
                 }"
               >
-                {{ b }}
+                第 {{ j + 1 }} 段　{{ part.text }}
               </span>
             </div>
           </div>

@@ -36,8 +36,29 @@ $env:SERVER_ADDRESS = '127.0.0.1'
 $env:SERVER_PORT = "$Port"
 $env:APP_FILES = Join-Path $DataRoot 'files'
 $env:SERVER_FORWARD_HEADERS_STRATEGY = 'none'
-if (([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -in @($Port,$DatabasePort) })) {
-    throw '本机端口已占用，请先检查系统是否已启动。不会连接已有数据库。'
+# 关闭控制台后，子进程可能仍在运行。只接管本项目的应用和指定数据目录的数据库。
+function Get-MingliListener([int]$Number, [string]$Executable, [string]$ArgumentPattern) {
+    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Number -ErrorAction SilentlyContinue)
+    if (!$listeners.Count) { return }
+    if ($listeners.Count -eq 1 -and $listeners[0].LocalAddress -eq '127.0.0.1') {
+        $ownerId = $listeners[0].OwningProcess
+        $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$ownerId"
+        if ($owner.ExecutablePath -eq $Executable -and $owner.CommandLine -match $ArgumentPattern) {
+            return Get-Process -Id $ownerId
+        }
+    }
+    throw "端口 $Number 已被其他程序占用，无法确认属于本项目。未连接或停止该程序。"
+}
+if ($Port -eq $DatabasePort) { throw '应用和数据库端口必须不同。' }
+$server = Get-MingliListener $Port $java ('\s-jar\s+"?' + [regex]::Escape($jar) + '"?\s*$')
+$database = Get-MingliListener $DatabasePort $mysql ('\s--datadir="?' + [regex]::Escape($db) + '"?(?:\s|$)')
+$reuseServer = $null -ne $server
+$reuseDatabase = $null -ne $database
+if ($reuseServer -and !$reuseDatabase) {
+    throw '应用仍在运行，但未找到配套的数据库。请检查数据库端口和数据目录，避免启动多个实例。'
+}
+if ($reuseDatabase -and !(Test-Path -LiteralPath $secretFile)) {
+    throw '数据库正在运行，但找不到对应的本机凭据。已保留原进程。'
 }
 New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
 if (!(Test-Path -LiteralPath $secretFile)) {
@@ -63,10 +84,11 @@ GRANT ALL ON court_tagging.* TO 'court'@'localhost';
 }
 $arguments = @('--no-defaults', ('--datadir="' + $db + '"'), '--bind-address=127.0.0.1', "--port=$DatabasePort", '--mysqlx=OFF', '--console')
 if (Test-Path -LiteralPath $initFile) { $arguments += ('--init-file="' + $initFile + '"') }
-$database = $null
-$server = $null
+$stopRequested = $false
 try {
-    $database = Start-Process -FilePath $mysql -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $DataRoot 'mysql.log')
+    if (!$reuseDatabase) {
+        $database = Start-Process -FilePath $mysql -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $DataRoot 'mysql.log')
+    }
     $env:MYSQL_PWD = $rootPassword
     $options = @('--no-defaults', '--host=127.0.0.1', "--port=$DatabasePort", '--user=root', '--connect-timeout=2')
     $ready = $false
@@ -79,7 +101,9 @@ try {
     if (!$ready) { throw "数据库启动失败，请查看 $DataRoot\mysql.log" }
     if (Test-Path -LiteralPath $initFile) { Remove-Item -LiteralPath $initFile }
     $env:MYSQL_PWD = $null
-    $server = Start-Process -FilePath $java -ArgumentList @('-jar',('"' + $jar + '"')) -WorkingDirectory $DataRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $DataRoot 'api.log') -RedirectStandardError (Join-Path $DataRoot 'error.log')
+    if (!$reuseServer) {
+        $server = Start-Process -FilePath $java -ArgumentList @('-jar',('"' + $jar + '"')) -WorkingDirectory $DataRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $DataRoot 'api.log') -RedirectStandardError (Join-Path $DataRoot 'error.log')
+    }
     $ready = $false
     for ($i=0; $i -lt 90; $i++) {
         Start-Sleep -Seconds 1
@@ -95,15 +119,20 @@ try {
         if ($me.id -ne 'A' -or !(Invoke-WebRequest $uri -UseBasicParsing).Content.Contains('id="app"')) { throw '登录或页面检查失败' }
         Write-Host '本机启动、页面和登录检查通过。'
     } else {
-        Write-Host "明理已启动  $uri" -ForegroundColor Green
+        if ($reuseServer) {
+            Write-Host "明理已在运行，已重新连接  $uri" -ForegroundColor Green
+        } else {
+            Write-Host "明理已启动  $uri" -ForegroundColor Green
+        }
         Write-Host "演示账号 ADMIN、A、B、C、E、T、S 的初始密码为 $env:SEED_PASSWORD"
         Write-Host "数据目录 $DataRoot"
         Start-Process $uri
         Read-Host '使用期间保留此窗口。结束时按回车停止应用与独立数据库' | Out-Null
+        $stopRequested = $true
     }
 } finally {
-    if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id; $server.WaitForExit(10000) | Out-Null }
-    if ($database -and !$database.HasExited) {
+    if ((!$reuseServer -or $stopRequested) -and $server -and !$server.HasExited) { Stop-Process -Id $server.Id; $server.WaitForExit(10000) | Out-Null }
+    if ((!$reuseDatabase -or $stopRequested) -and $database -and !$database.HasExited) {
         $env:MYSQL_PWD = $rootPassword
         & $admin @options shutdown
         $database.WaitForExit(15000) | Out-Null

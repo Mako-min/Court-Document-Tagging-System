@@ -3,12 +3,14 @@ import { computed, ref, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, stages, tell, uid, pretty, time } from './api';
 import Diagram from './Diagram.vue';
+import Segmentation from './Segmentation.vue';
+import { segments } from '../utils/segmentation';
 const { task, doc } = useRoute().params;
 const path = '/tasks/' + task + '/documents/' + doc;
 const ws = ref(),
   batch = ref(),
   choices = ref([]),
-  cuts = ref(''),
+  cuts = ref([]),
   reason = ref(''),
   experts = ref([]),
   expert = ref(''),
@@ -31,7 +33,7 @@ async function compare() {
   batch.value = await api(path + '/comparisons', {});
   selected.value = 0;
   request.value = null;
-  cuts.value = report.value.inputs[0].snapshot.boundaries?.join(',') || '';
+  cuts.value = report.value.inputs[0].snapshot.boundaries || [];
   choices.value = (report.value.differences || []).map((g) => ({
     index: g.same ? 0 : '',
     reason: g.same ? '经核对，候选一致' : '',
@@ -67,7 +69,7 @@ async function decide() {
       segmentation_version_id: d.value.cut_id,
       element_map: r.element_map,
       decisions,
-      boundaries: cuts.value.trim() ? cuts.value.split(/[,，\s]+/).map(Number) : [],
+      boundaries: cuts.value,
       reason: reason.value,
     };
     const content = JSON.stringify(cmd);
@@ -146,26 +148,52 @@ async function reply(n) {
           <div v-for="e in r.snapshot.elements" :key="e.id" class="item">
             {{ e.id }} · {{ e.type }} {{ e.subtype }} [{{ e.start }}, {{ e.end }})　{{ e.text }}
           </div>
-          <div v-if="r.snapshot.boundaries">
-            边界 {{ r.snapshot.boundaries.join('、') || '无' }}
+          <div v-if="r.snapshot.boundaries" class="stack">
+            <p
+              v-for="(p, i) in segments(d.body, r.snapshot.boundaries)"
+              :key="p.start"
+              class="item"
+              :class="{
+                warn:
+                  i < r.snapshot.boundaries.length &&
+                  report.inputs.some((row) => !row.snapshot.boundaries.includes(p.end)),
+              }"
+            >
+              第 {{ i + 1 }} 段　{{ p.text }}
+            </p>
           </div>
         </div>
       </div>
-      <section v-if="report.stage === 'CUT'" class="box stack">
-        <strong>最低切割一致性 {{ (report.minimum * 100).toFixed(2) }}% · 须严格超过 80%</strong>
-        <p v-for="p in report.pairs" :key="p.a + p.b">
-          {{ p.a }} / {{ p.b }}　交集 {{ p.common }} · 并集 {{ p.union }} ·
-          {{ (p.score * 100).toFixed(2) }}%
-        </p>
-        <label>
-          统一边界，使用逗号分隔
-          <input v-model="cuts" />
-        </label>
-        <label>
-          核对理由
-          <input v-model="reason" />
-        </label>
-      </section>
+      <template v-if="report.stage === 'CUT'">
+        <section class="box stack">
+          <strong>最低切割一致性 {{ (report.minimum * 100).toFixed(2) }}% · 须严格超过 80%</strong>
+          <p v-for="p in report.pairs" :key="p.a + p.b">
+            {{ p.a }} / {{ p.b }}　交集 {{ p.common }} · 并集 {{ p.union }} ·
+            {{ (p.score * 100).toFixed(2) }}%
+          </p>
+          <p class="hint">
+            橙色表示该段末尾的分段位置有分歧。{{
+              report.minimum <= 0.8
+                ? '请通过质量反馈通知标注员修正后重新提交。'
+                : '请核对下方统一分段。'
+            }}
+          </p>
+        </section>
+        <Segmentation
+          v-if="report.minimum > 0.8"
+          :key="batch.comparison_id"
+          v-model="cuts"
+          :body="d.body"
+          :locked="busy"
+          review
+        />
+        <section v-if="report.minimum > 0.8" class="box stack">
+          <label>
+            核对理由
+            <input v-model="reason" />
+          </label>
+        </section>
+      </template>
       <section v-else class="box stack">
         <h2>逐项核对 · {{ report.differences.filter((g) => !g.same).length }} 处差异</h2>
         <div class="row">
