@@ -2,12 +2,72 @@
     [int]$Port = 18081,
     [int]$DatabasePort = 33681,
     [string]$DataRoot = "$env:LOCALAPPDATA\MingliCourt",
-    [switch]$Verify
+    [switch]$Verify,
+    [switch]$Rebuild
 )
 $ErrorActionPreference = 'Stop'
+trap {
+    Write-Host ("启动失败：" + $_.Exception.Message) -ForegroundColor Red
+    exit 1
+}
 $project = Split-Path -Parent $PSScriptRoot
 $jar = Join-Path $project 'backend\target\mingli-1.0.0.jar'
-if (!(Test-Path -LiteralPath $jar)) { throw '缺少完整程序包。请使用本机运行包，或按 README 构建前端和后端。' }
+
+function Test-MingliJar {
+    if (!(Test-Path -LiteralPath $jar -PathType Leaf)) { return $false }
+    # Maven 打包中断时也可能留下同名的普通 JAR。
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    try {
+        $zip = [IO.Compression.ZipFile]::OpenRead($jar)
+        try {
+            return $null -ne $zip.GetEntry('BOOT-INF/classes/court/Application.class') -and
+                   $null -ne $zip.GetEntry('BOOT-INF/classes/static/index.html')
+        } finally { $zip.Dispose() }
+    } catch [IO.InvalidDataException] { return $false }
+}
+
+$build = $Rebuild -or !(Test-MingliJar)
+if ($build) {
+    if (!$Rebuild) {
+        Write-Host '未找到可用的明理程序文件（包含网页和 Java 后端）。' -ForegroundColor Yellow
+        Write-Host "需要的文件：$jar"
+    }
+    foreach ($file in 'backend\pom.xml','backend\src\main\java\court\Application.java','scripts\start.mjs','package-lock.json','src\main.js') {
+        if (!(Test-Path -LiteralPath (Join-Path $project $file) -PathType Leaf)) {
+            throw '这里没有完整源码，无法现场生成 JAR。请完整解压本机运行包，确认 backend\target\mingli-1.0.0.jar 与启动脚本一起保留。若压缩包中也缺少这个文件，请向项目组索取带 JAR 的运行包。'
+        }
+    }
+    Write-Host '已找到项目源码，将自动构建。首次需要联网下载依赖，请保留此窗口。'
+}
+
+function Find-MingliJava {
+    # 优先使用项目所需的 Java 21，跳过 JAVA_HOME 指向的旧版 Java。
+    $candidates = @(
+        $env:JAVA_HOME, "$env:ProgramFiles\Java\jdk-21*", "$env:ProgramFiles\Eclipse Adoptium\jdk-21*",
+        "$env:USERPROFILE\.jdks\*", "$env:ProgramFiles\JetBrains\*\jbr",
+        'D:\IntelliJ IDEA *\jbr', 'D:\PyCharm *\jbr'
+    )
+    foreach ($cmd in (Get-Command java.exe -All -ErrorAction SilentlyContinue)) {
+        $candidates += Split-Path -Parent (Split-Path -Parent $cmd.Source)
+    }
+    $newer = $null
+    foreach ($pattern in $candidates) {
+        if (!$pattern) { continue }
+        foreach ($dir in (Get-Item -Path $pattern -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+            $root = $dir.FullName
+            if (!(Test-Path -LiteralPath "$root\bin\java.exe")) { continue }
+            if ($build -and !(Test-Path -LiteralPath "$root\bin\javac.exe")) { continue }
+            $release = Get-Content -LiteralPath "$root\release" -Raw -ErrorAction SilentlyContinue
+            if ($release -match '(?m)^JAVA_VERSION="(\d+)') {
+                if ([int]$Matches[1] -eq 21) { return $root }
+                if ([int]$Matches[1] -gt 21 -and !$newer) { $newer = $root }
+            }
+        }
+    }
+    if ($newer) { return $newer }
+    if ($build) { throw '生成 JAR 需要 JDK 21（含 javac.exe）。请安装 JDK 21 并将 JAVA_HOME 指向它的安装目录，再双击启动。' }
+    throw '运行 JAR 需要 Java 21。请安装 Java 21 并将 JAVA_HOME 指向它的安装目录，再双击启动。'
+}
 
 function Find-Program([string]$File, [string[]]$Patterns) {
     foreach ($pattern in $Patterns) {
@@ -17,12 +77,19 @@ function Find-Program([string]$File, [string[]]$Patterns) {
     }
     $command = Get-Command $File -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
-    throw "无法找到 $File，请按 README 安装 Java 21 和 MySQL 8。"
+    throw "未找到 $File。请安装 MySQL Server 8 并将 MYSQL_HOME 指向安装目录。只有 Workbench 无法启动数据库。"
 }
 
-$java = Find-Program 'java.exe' @("$env:JAVA_HOME\bin\java.exe","$env:ProgramFiles\Java\jdk-21*\bin\java.exe","$env:ProgramFiles\Eclipse Adoptium\jdk-21*\bin\java.exe",'D:\PyCharm *\jbr\bin\java.exe')
+# 变量只在启动器及子进程内生效，不影响其他项目。
+$env:JAVA_HOME = Find-MingliJava
+$java = Join-Path $env:JAVA_HOME 'bin\java.exe'
 $mysql = Find-Program 'mysqld.exe' @("$env:MYSQL_HOME\bin\mysqld.exe","$env:ProgramFiles\MySQL\MySQL Server 8.*\bin\mysqld.exe")
 $admin = Join-Path (Split-Path $mysql) 'mysqladmin.exe'
+if (!(Test-Path -LiteralPath $admin)) { throw "缺少 $admin，请检查 MySQL Server 8 的安装目录。" }
+$env:MYSQL_HOME = Split-Path -Parent (Split-Path -Parent $mysql)
+$env:Path = "$env:JAVA_HOME\bin;$env:MYSQL_HOME\bin;$env:Path"
+Write-Host "Java 目录：$env:JAVA_HOME"
+Write-Host "MySQL 目录：$env:MYSQL_HOME"
 $DataRoot = [IO.Path]::GetFullPath($DataRoot)
 $db = Join-Path $DataRoot 'mysql'
 $secretFile = Join-Path $DataRoot 'database.credential'
@@ -38,7 +105,11 @@ $env:APP_FILES = Join-Path $DataRoot 'files'
 $env:SERVER_FORWARD_HEADERS_STRATEGY = 'none'
 # 关闭控制台后，子进程可能仍在运行。只接管本项目的应用和指定数据目录的数据库。
 function Get-MingliListener([int]$Number, [string]$Executable, [string]$ArgumentPattern) {
-    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Number -ErrorAction SilentlyContinue)
+    try {
+        $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Number -ErrorAction SilentlyContinue)
+    } catch {
+        throw "Windows 无法检查本机端口 $Number。请在本机桌面双击启动完整系统.cmd。原错误：$($_.Exception.Message)"
+    }
     if (!$listeners.Count) { return }
     if ($listeners.Count -eq 1 -and $listeners[0].LocalAddress -eq '127.0.0.1') {
         $ownerId = $listeners[0].OwningProcess
@@ -50,7 +121,32 @@ function Get-MingliListener([int]$Number, [string]$Executable, [string]$Argument
     throw "端口 $Number 已被其他程序占用，无法确认属于本项目。未连接或停止该程序。"
 }
 if ($Port -eq $DatabasePort) { throw '应用和数据库端口必须不同。' }
-$server = Get-MingliListener $Port $java ('\s-jar\s+"?' + [regex]::Escape($jar) + '"?\s*$')
+$jarPattern = '\s-jar\s+"?' + [regex]::Escape($jar) + '"?\s*$'
+if ($build) {
+    if ((Test-Path -LiteralPath $jar) -and (Get-MingliListener $Port $java $jarPattern)) {
+        throw '请先在原启动窗口按回车停止系统，再重新构建。'
+    }
+    if (!(Get-Command node.exe -ErrorAction SilentlyContinue) -or !(Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
+        throw '构建网页需要 Node.js 和 npm。请安装 Node.js 24 后重新双击启动，或使用带 JAR 的运行包。'
+    }
+    if (!(Get-Command mvn.cmd -ErrorAction SilentlyContinue)) {
+        throw '生成 JAR 需要 Maven。请安装 Maven 3.9 并将其 bin 目录加入 PATH，或使用带 JAR 的运行包。'
+    }
+    Push-Location -LiteralPath $project
+    try {
+        Write-Host '[1/2] 正在构建网页…'
+        & node.exe scripts/start.mjs --build
+        if ($LASTEXITCODE -ne 0) { throw '网页构建失败，请检查上方的 Node.js 或 npm 提示，再重新双击启动。' }
+        Write-Host '[2/2] 正在用 Maven 打包网页和 Java 后端…'
+        & mvn.cmd -B -ntp -U -s backend/settings.xml -f backend/pom.xml clean package
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Maven 未能生成 mingli-1.0.0.jar。请查看上方第一条 ERROR。若提示 Unknown host 或 Could not transfer，请检查能否连接 repo.maven.apache.org，联网后重新双击启动。'
+        }
+        if (!(Test-MingliJar)) { throw "打包结果缺少网页或后端，请确认构建输出：$jar" }
+        Write-Host "已生成 $jar" -ForegroundColor Green
+    } finally { Pop-Location }
+}
+$server = Get-MingliListener $Port $java $jarPattern
 $database = Get-MingliListener $DatabasePort $mysql ('\s--datadir="?' + [regex]::Escape($db) + '"?(?:\s|$)')
 $reuseServer = $null -ne $server
 $reuseDatabase = $null -ne $database

@@ -56,6 +56,12 @@ try {
   }
   writeFileSync(stamp, lockHash);
 
+  if (process.argv.includes('--build')) {
+    const { build } = await import('vite');
+    await build({ root });
+    process.exit(0);
+  }
+
   const { createServer } = await import('vite');
   const portIndex = process.argv.indexOf('--port');
   const port = portIndex >= 0 ? Number(process.argv[portIndex + 1]) : 5173;

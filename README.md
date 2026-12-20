@@ -4,9 +4,14 @@
 
 ## 先在 Windows 上运行
 
-**本机已构建的工作区或解压后的运行包**可以直接双击 `启动完整系统.cmd`。需要 Java 21 和 MySQL Server 8 的本机程序。运行包内含带页面的 JAR，不需要 Node、Maven 或 Docker。通过 Git 克隆的源码不含 JAR，请先按下文构建，或使用 Docker Compose。
+**双击项目根目录的 `启动完整系统.cmd`。** 启动器会检查 `backend\target\mingli-1.0.0.jar`。这个文件把明理的网页、Java 后端和后端依赖打包在一起。它由本项目生成，无需到网上单独搜索下载。
 
-1. 启动器从 `JAVA_HOME`、常见 JDK 目录、本机 PyCharm 的 Java 运行时或 PATH 查找 Java，从 `MYSQL_HOME`、系统安装目录或 PATH 查找 MySQL。MySQL 的 bin 目录需同时有 `mysqld.exe` 和 `mysqladmin.exe`。若自动探测失败，将两个环境变量分别指向 Java 和 MySQL 的安装根目录。
+| 拿到的文件 | 本机需要准备 | 启动时会发生什么 |
+| --- | --- | --- |
+| Git 拉取的源码 | JDK 21、MySQL Server 8、Node.js 24（含 npm）、Maven 3.9 | Git 忽略了构建产物。缺少 JAR 时，启动器会先构建网页，再用 Maven 测试、打包并启动。首次下载依赖需要联网。 |
+| 项目组制作的本机运行包 | Java 21、MySQL Server 8 | 将整个 ZIP 解压到同一文件夹，保留子目录，再双击启动。已有 JAR 时跳过构建，无需 Node.js、Maven 或 Docker。 |
+
+1. 启动窗口会显示使用的 Java 和 MySQL 目录。启动器优先选用 Java 21，能识别常见 JDK 和部分 IntelliJ IDEA、PyCharm 自带的 Java。它只为当前启动进程及子进程设置 `JAVA_HOME`、`MYSQL_HOME` 和 `PATH`，不会改变其他项目的默认 Java。若检测失败，请将前两个变量分别指向安装根目录。MySQL 的 bin 目录需同时有 `mysqld.exe` 和 `mysqladmin.exe`。
 2. 启动器仅监听本机，在 `%LOCALAPPDATA%\MingliCourt` 创建独立数据目录，在 33681 端口启动独立 MySQL 实例。它不会连接或修改已有 3306 实例。首次启动会生成数据库凭据，完成迁移后初始化七个示例账号和 T01 任务。
 3. 等窗口显示初始密码并打开 [本机工作台](http://127.0.0.1:18081)。首次可用大写账号 `A` 登录。若浏览器没有自动打开，手动访问同一地址。点击右上角姓名可以修改个人密码，已修改的密码优先于初始密码。
 4. 误关黑色窗口后，重新双击 `启动完整系统.cmd`。启动器会核对正在运行的应用和数据库，重新显示初始密码并打开网页。使用结束后，在启动窗口按回车并等待数据库正常停止。如果提示端口被其他程序占用，请先确认占用情况。只有在这套系统完全停止后，才使用下方命令更换端口。
@@ -16,6 +21,21 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\local.ps
 ```
 
 完整系统使用 MySQL 保存数据。旧版离线演示保存在浏览器中的草稿不会自动导入。
+
+### 更新源码和制作本机运行包
+
+日常双击会复用已有 JAR。拉取新版源码后，先在原启动窗口按回车停止系统，再在项目根目录的 PowerShell 中运行以下命令，重新打包并启动。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\local.ps1 -Rebuild
+```
+
+如需把同一版程序交给老师或组员，确认能打开登录页后按回车停止，在项目根目录执行以下命令。把生成的 ZIP 交给对方即可。包中只含启动文件、说明和 JAR，不含你的数据库、上传文书、个人密码或本机配置。对方在新电脑上首次启动时会得到自己的示例数据和初始密码。
+
+```powershell
+New-Item -ItemType Directory -Force release | Out-Null
+tar.exe -a -cf release/mingli-windows.zip --options zip:hdrcharset=UTF-8 启动完整系统.cmd scripts/local.ps1 backend/target/mingli-1.0.0.jar README.md
+```
 
 ## 五分钟演示核心流程
 
