@@ -6,28 +6,52 @@ assert(
   base && password && process.env.CONFIRM_TEST_DB === 'yes',
   '请为独立测试库设置 TEST_API、SEED_PASSWORD 和 CONFIRM_TEST_DB=yes',
 );
+// 同一个浏览器里的标签页共享 Cookie，各自保留登录响应中的标识。
+let cookie = '';
 async function login(username) {
-  let cookie = '';
+  let key = '';
   async function request(path, body, status = 200, method = body === undefined ? 'GET' : 'POST') {
     const file = body instanceof FormData;
     const res = await fetch(base + path, {
       method,
-      headers: { cookie, 'X-Mingli': '1', ...(file ? {} : { 'Content-Type': 'application/json' }) },
+      headers: {
+        cookie,
+        'X-Mingli': '1',
+        ...(key ? { 'X-Mingli-Tab': key } : {}),
+        ...(file ? {} : { 'Content-Type': 'application/json' }),
+      },
       body: file ? body : JSON.stringify(body),
     });
     cookie = res.headers.get('set-cookie')?.split(';')[0] || cookie;
+    if (path === '/auth/login') key = res.headers.get('X-Mingli-Tab');
     const raw = await res.text();
+    if (res.ok && path.startsWith('/files/')) {
+      assert.equal(res.status, status);
+      return raw;
+    }
     const value = raw ? JSON.parse(raw) : null;
     if (status === null) return { status: res.status, value };
     assert.equal(res.status, status, username + ' ' + path + ' ' + raw.slice(0, 400));
     return value;
   }
   await request('/auth/login', { username, password });
+  assert(key && cookie);
+  const headers = { 'X-Mingli-Tab': key };
+  assert.equal((await fetch(base + '/auth/me', { headers })).status, 401);
   return request;
 }
-const [admin, a, b, c, t, s, e] = await Promise.all(
-  ['ADMIN', 'A', 'B', 'C', 'T', 'S', 'E'].map(login),
-);
+const admin = await login('ADMIN');
+const [a, b, c, t, s, e] = await Promise.all(['A', 'B', 'C', 'T', 'S', 'E'].map(login));
+const secondAdmin = await login('ADMIN');
+await secondAdmin('/auth/logout', {});
+await secondAdmin('/auth/me', undefined, 401);
+assert.equal((await fetch(base + '/auth/me', { headers: { cookie } })).status, 401);
+for (const [id, client] of Object.entries({ ADMIN: admin, A: a, B: b, C: c })) {
+  assert.equal((await client('/auth/me')).id, id);
+}
+await c('/tasks', {}, 403);
+await c('/files/SAMPLE', undefined, 403);
+assert.equal(await admin('/files/SAMPLE'), '被告已签收货物。被告应支付货款。');
 const body = '被告已签收货物。被告应支付货款。𠮷';
 const file = new FormData();
 file.append('file', new Blob([body]), 'case.txt');
@@ -184,7 +208,7 @@ for (const stage of ['CUT', 'ELEMENT', 'RELATION']) {
     segmentation_version_id: d.cut_id,
     element_map: report.element_map,
     boundaries: [8],
-    reason: '切割一致',
+    reason: stage === 'CUT' ? '切割一致' : undefined,
     decisions: report.differences?.map((g) => ({
       difference_id: g.difference_id,
       candidates: g.candidates.map((o) => o.source),
@@ -195,6 +219,17 @@ for (const stage of ['CUT', 'ELEMENT', 'RELATION']) {
     })),
   };
   const end = path + (stage === 'RELATION' ? '/relation-decisions' : '/decisions');
+  const incomplete = structuredClone(cmd);
+  if (stage === 'CUT') {
+    delete incomplete.reason;
+    assert.match((await c(end, incomplete, 400)).message, /核对理由/);
+  } else {
+    const item = incomplete.decisions.at(-1);
+    item.reason = '　 ';
+    const error = await c(end, incomplete, 400);
+    assert.equal(error.message, '请填写 ' + item.difference_id + ' 的裁定理由');
+  }
+  assert.equal((await c(path + '/review')).document.stage, stage);
   if (stage === 'RELATION') {
     const n = await c(path + '/notes', { expert_id: 'E', content: '请核对箭头' });
     await c(end, cmd, 422);

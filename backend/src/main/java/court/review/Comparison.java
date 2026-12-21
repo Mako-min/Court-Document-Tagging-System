@@ -153,6 +153,12 @@ public final class Comparison {
     return report;
   }
 
+  static void requireReason(JsonNode item, String message) {
+    var reason = item.path("reason");
+    if (!reason.isTextual() || reason.asText().isBlank())
+      throw new Problem(400, "INVALID_BODY", message, "reason");
+  }
+
   public static ArrayNode resolve(JsonNode report, JsonNode cmd) {
     var choices = list(cmd, "decisions");
     var groups = report.path("differences");
@@ -164,7 +170,7 @@ public final class Comparison {
         if (group.get("difference_id").equals(choice.get("difference_id"))) matches.add(choice);
       require(matches.size() == 1, "差异缺少处理记录或重复处理");
       var choice = matches.getFirst();
-      str(choice, "reason");
+      requireReason(choice, "请填写 " + str(group, "difference_id") + " 的裁定理由");
       String action = str(choice, "action");
       var pairs = arr();
       JsonNode selected = null;

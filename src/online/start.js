@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
 import App from './Shell.vue';
 import { api, user, fail, problem } from './api';
+import { restoreTab, tabKey } from './tab';
 import './online.css';
 
 export async function start(createApp) {
@@ -35,7 +36,8 @@ export async function start(createApp) {
     problem.value = '';
   });
   try {
-    user.value = await api('/auth/me');
+    await restoreTab();
+    if (tabKey) user.value = await api('/auth/me');
   } catch (e) {
     if (e.status !== 401) fail(e);
   }

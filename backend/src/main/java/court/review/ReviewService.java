@@ -117,7 +117,7 @@ public class ReviewService {
     switch (stage) {
       case "CUT" -> {
         require(report.get("minimum").asDouble() > 0.8, "最低切割一致性须严格大于 80%，请反馈并重新提交");
-        str(cmd, "reason");
+        Comparison.requireReason(cmd, "请填写统一切割的核对理由");
         SubmissionPolicy.cuts(d.s("body"), cmd);
         result =
             versions.save(

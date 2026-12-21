@@ -1,4 +1,7 @@
 import { ref } from 'vue';
+import { downloadFile } from '../utils/annotation';
+import { setTabKey, tabKey, withLoginLock } from './tab';
+const tabHeader = 'X-Mingli-Tab';
 export const user = ref(),
   notice = ref(''),
   problem = ref('');
@@ -32,18 +35,33 @@ export function tell(message) {
 export function fail(e) {
   problem.value = e.message || String(e);
 }
-export async function api(path, body, method = body === undefined ? 'GET' : 'POST') {
+export function api(path, body, method = body === undefined ? 'GET' : 'POST') {
+  const send = () => request(path, body, method);
+  return path === '/auth/login' ? withLoginLock(send) : send();
+}
+async function request(path, body, method) {
   let response;
+  const key = tabKey;
   const file = body instanceof FormData;
   try {
     response = await fetch('/api' + path, {
       method,
-      headers: { 'X-Mingli': '1', ...(file ? {} : { 'Content-Type': 'application/json' }) },
+      headers: {
+        'X-Mingli': '1',
+        ...(key ? { [tabHeader]: key } : {}),
+        ...(file ? {} : { 'Content-Type': 'application/json' }),
+      },
       body: file ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(30000),
     });
   } catch {
     throw Error('连接中断或超时，请保留当前页面并重试。');
+  }
+  if (response.ok && path.startsWith('/files/')) {
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const name = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    const blob = await response.blob();
+    return downloadFile(blob, name ? decodeURIComponent(name) : '原件', blob.type);
   }
   const raw = await response.text();
   let value;
@@ -53,11 +71,21 @@ export async function api(path, body, method = body === undefined ? 'GET' : 'POS
     throw Error('服务未响应，请检查后端与代理配置。');
   }
   if (!response.ok) {
-    if (response.status === 401 && path != '/auth/login') user.value = null;
+    if (response.status === 401 && path !== '/auth/login' && key === tabKey) {
+      setTabKey(null);
+      user.value = null;
+    }
     throw Object.assign(Error(value?.message || '服务暂不可用，请确认后端已启动。'), {
       code: value?.code,
       status: response.status,
     });
+  }
+  if (path === '/auth/login') {
+    const issued = response.headers.get(tabHeader);
+    if (!issued) throw Error('后端未返回登录标识，请确认已更新并重启完整系统。');
+    setTabKey(issued);
+  } else if (path === '/auth/logout' || path === '/auth/password') {
+    setTabKey(null);
   }
   return value;
 }

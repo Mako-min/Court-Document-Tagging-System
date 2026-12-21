@@ -6,8 +6,8 @@ import Icon from '../components/Icon.vue';
 import LoginView from '../views/LoginView.vue';
 const route = useRoute(),
   router = useRouter();
-const nav = computed(() =>
-  [
+function navFor(role) {
+  return [
     ['/tasks', '任务管理', 'LayoutGrid', ['ADMIN', 'ANNOTATOR', 'REVIEWER']],
     ['/materials', '文书与指南', 'Files', ['ADMIN']],
     ['/assign', '创建任务', 'Plus', ['ADMIN']],
@@ -15,12 +15,15 @@ const nav = computed(() =>
     ['/learning', '教学练习', 'BookOpen', ['TEACHER', 'STUDENT', 'ADMIN']],
     ['/expert', '专家裁决', 'Scale', ['EXPERT']],
     ['/accounts', '账号与审计', 'Users', ['ADMIN']],
-  ].filter((n) => n[3].includes(user.value?.role)),
-);
+  ].filter((n) => n[3].includes(role));
+}
+const nav = computed(() => navFor(user.value?.role));
 async function login(username, password) {
-  user.value = await api('/auth/login', { username, password });
+  const account = await api('/auth/login', { username, password });
   problem.value = '';
-  await router.replace(nav.value[0][0]);
+  // 复制的页面可能停在其他角色的路径，先切到本人的首页再挂载视图。
+  await router.replace(navFor(account.role)[0][0]);
+  user.value = account;
 }
 async function logout() {
   if (await router.push('/profile?exit=1')) return;

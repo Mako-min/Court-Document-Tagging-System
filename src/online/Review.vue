@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, onMounted } from 'vue';
+import { computed, nextTick, ref, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, stages, tell, uid, pretty, time } from './api';
 import Diagram from './Diagram.vue';
@@ -11,7 +11,8 @@ const ws = ref(),
   batch = ref(),
   choices = ref([]),
   cuts = ref([]),
-  reason = ref(''),
+  cutReason = ref(''),
+  attempted = ref(false),
   experts = ref([]),
   expert = ref(''),
   note = ref(''),
@@ -32,6 +33,7 @@ onMounted(load);
 async function compare() {
   batch.value = await api(path + '/comparisons', {});
   selected.value = 0;
+  attempted.value = false;
   request.value = null;
   cuts.value = report.value.inputs[0].snapshot.boundaries || [];
   choices.value = (report.value.differences || []).map((g) => ({
@@ -41,21 +43,38 @@ async function compare() {
   }));
   await load();
 }
+function missing(choice) {
+  if (choice.index === '') return '待选择';
+  if (!choice.reason.trim()) return '待填理由';
+  return '';
+}
 async function decide() {
   if (busy.value) return;
   busy.value = true;
   try {
     const r = report.value;
+    attempted.value = true;
+    if (r.stage === 'CUT' && !cutReason.value.trim()) {
+      document.getElementById('cut-reason').focus();
+      return;
+    }
+    const first = choices.value.findIndex(missing);
+    if (first !== -1) {
+      selected.value = first;
+      await nextTick();
+      const selector = choices.value[first].index === '' ? 'input[type=radio]' : 'input[type=text]';
+      document.querySelector(`#decision-${first} ${selector}`).focus();
+      return;
+    }
     const decisions = (r.differences || []).map((g, i) => {
       const x = choices.value[i];
-      if (x.index === '') throw Error('请先处理 ' + g.difference_id);
       const o = g.candidates[x.index];
       return {
         difference_id: g.difference_id,
         candidates: g.candidates.map((o) => o.source),
         action: o ? 'ADOPT' : x.index,
         selected: o?.source || null,
-        reason: x.reason,
+        reason: x.reason.trim(),
         result: o ? o.result : x.index === 'MODIFY' ? JSON.parse(x.custom) : null,
       };
     });
@@ -70,7 +89,7 @@ async function decide() {
       element_map: r.element_map,
       decisions,
       boundaries: cuts.value,
-      reason: reason.value,
+      reason: r.stage === 'CUT' ? cutReason.value.trim() : undefined,
     };
     const content = JSON.stringify(cmd);
     if (request.value?.content !== content) request.value = { id: uid(), content };
@@ -80,6 +99,7 @@ async function decide() {
       request_id: request.value.id,
     });
     batch.value = null;
+    cutReason.value = '';
     await load();
     tell('已完成本阶段裁定');
   } finally {
@@ -189,13 +209,19 @@ async function reply(n) {
         />
         <section v-if="report.minimum > 0.8" class="box stack">
           <label>
-            核对理由
-            <input v-model="reason" />
+            核对理由（必填）
+            <input id="cut-reason" v-model="cutReason" required />
+            <span v-if="attempted && !cutReason.trim()" role="alert" class="tag warn">
+              请填写统一切割的核对理由
+            </span>
           </label>
         </section>
       </template>
       <section v-else class="box stack">
         <h2>逐项核对 · {{ report.differences.filter((g) => !g.same).length }} 处差异</h2>
+        <p class="hint">
+          每个编号都有独立的裁定理由。请逐项选择处理方式并填写理由，再确认本阶段结果。
+        </p>
         <div class="row">
           <button
             v-for="(g, i) in report.differences"
@@ -205,7 +231,7 @@ async function reply(n) {
             @click="selected = i"
           >
             {{ g.difference_id }} ·
-            {{ g.same ? '一致' : choices[i].index === '' ? '待处理' : '已选择' }}
+            {{ missing(choices[i]) || (g.same && choices[i].index === 0 ? '一致' : '已完成') }}
           </button>
         </div>
         <details v-if="report.stage === 'RELATION'">
@@ -218,8 +244,12 @@ async function reply(n) {
           v-for="(g, i) in report.differences"
           :key="g.difference_id"
           v-show="selected === i"
+          :id="'decision-' + i"
           class="stack"
         >
+          <span v-if="attempted && choices[i].index === ''" role="alert" class="tag warn">
+            请为 {{ g.difference_id }} 选择处理方式
+          </span>
           <label v-for="(c, j) in g.candidates" :key="j" class="item">
             <span class="row">
               <input type="radio" v-model="choices[i].index" :value="j" />
@@ -247,8 +277,15 @@ async function reply(n) {
             v-model="choices[i].custom"
           />
           <label>
-            协商意见与裁定理由
-            <input v-model="choices[i].reason" />
+            {{ g.difference_id }} · 协商意见与裁定理由（必填）
+            <input type="text" v-model="choices[i].reason" required />
+            <span
+              v-if="attempted && choices[i].index !== '' && !choices[i].reason.trim()"
+              role="alert"
+              class="tag warn"
+            >
+              请填写 {{ g.difference_id }} 的裁定理由
+            </span>
           </label>
         </div>
       </section>

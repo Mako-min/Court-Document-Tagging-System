@@ -161,7 +161,7 @@ async function edit(d) {
               查看与校正
             </button>
             <button class="plain" @click="edit(d)">编辑案情</button>
-            <a class="plain" :href="'/api/files/' + d.file_key">下载原件</a>
+            <button class="plain" @click="api('/files/' + d.file_key)">下载原件</button>
           </div>
           <span class="hint">
             {{ docs.find((x) => x.source_id === d.text_id)?.text_id || '待人工确认' }}
@@ -183,7 +183,9 @@ async function edit(d) {
             >
               {{ g.status === 'PUBLISHED' ? '查看规则' : '继续配置' }}
             </button>
-            <a v-if="g.file_key" class="plain" :href="'/api/files/' + g.file_key">下载原件</a>
+            <button v-if="g.file_key" class="plain" @click="api('/files/' + g.file_key)">
+              下载原件
+            </button>
           </div>
         </div>
       </template>

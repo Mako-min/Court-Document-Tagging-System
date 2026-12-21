@@ -48,7 +48,11 @@ tar.exe -a -cf release/mingli-windows.zip --options zip:hdrcharset=UTF-8 启动�
 | T      | 教师         | 导入定稿 JSON，核对标准图，发布练习，查看进度      |
 | S      | 学生         | 学习、保存个人练习、提交后对照标准结果             |
 
-示例账号初始共用本机生成或部署时指定的 `SEED_PASSWORD`。多用户演示前请分别改密，或由负责人创建新账号。建议用不同浏览器配置文件分别登录甲、乙和裁定者，同一浏览器的普通标签页会共享会话。
+示例账号初始共用本机生成或部署时指定的 `SEED_PASSWORD`。多用户演示前请分别改密，或由负责人创建新账号。
+
+**同一浏览器可同时演示多个角色。** 用 `ADMIN` 登录后，复制当前标签页三次，在三个登录页分别登录 `A`、`B`、`C`，无需在原页退出。回到 `ADMIN` 创建任务后，其他三页点击「刷新」即可看到分配的任务。每页可单独退出。修改密码会让同一浏览器会话中该账号的所有登录失效，其他账号不受影响。
+
+本机地址或 HTTPS 下，支持 Web Locks 和会话存储的浏览器可在刷新后恢复当前标签页的账号。若浏览器不支持该功能，刷新后需重新登录。每个登录独立计算 60 分钟的空闲时间。
 
 1. 用 A 进入「任务管理 → 进入工作台」。T01 的 D01 已完成指南确认、统一切割和要素复核。第 7 版草稿显示 P1「被告已签收货物」支持 P2「被告应支付货款」。勾选「已核对图示」，提交并记下回执。修改关系后要保存并重新生成图示。
 2. 用 B 提交同一篇文书。乙的局部编号为 Q7、Q8，示例关系是「反对」。标注员无法从个人接口读取对方的草稿。
@@ -71,7 +75,7 @@ tar.exe -a -cf release/mingli-windows.zip --options zip:hdrcharset=UTF-8 启动�
 
 ```text
 浏览器  Vue 3 + Vue Router + Vite
-   │  同源 /api，HTTP 会话 Cookie
+   │  同源 /api，HTTP 会话 Cookie + 标签页登录标识
    ├─ Compose 部署  Nginx 终止 TLS 并转发 /api
    └─ Windows 本机  Spring Boot 同时提供静态页面
                       │
@@ -105,7 +109,7 @@ tar.exe -a -cf release/mingli-windows.zip --options zip:hdrcharset=UTF-8 启动�
 
 ### 常用接口
 
-写请求携带 `X-Mingli: 1`，JSON 使用 UTF-8、snake_case。上传使用 multipart 字段 `file`。服务端从会话确定身份，禁止通过请求体选择操作者。以下 `{base}` 表示 `/api/tasks/{task}/documents/{doc}/annotation-sets/{set}`。
+写请求携带 `X-Mingli: 1`，JSON 使用 UTF-8、snake_case。上传使用 multipart 字段 `file`。登录成功后保留会话 Cookie 和响应头 `X-Mingli-Tab`，此后所有需登录的请求（包括下载原件）都要同时发送该 Cookie 和同名请求头。服务端在当前会话内查找对应账号，禁止通过请求体选择操作者。以下 `{base}` 表示 `/api/tasks/{task}/documents/{doc}/annotation-sets/{set}`。
 
 | 方法与路径                                                    | 用途                                                       |
 | ------------------------------------------------------------- | ---------------------------------------------------------- |

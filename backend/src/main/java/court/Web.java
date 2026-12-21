@@ -24,10 +24,12 @@ import org.springframework.web.servlet.config.annotation.*;
 public class Web implements WebMvcConfigurer, HandlerInterceptor {
   private final AccountMapper accounts;
   private final JdbcTemplate jdbc;
+  private final TabSessions tabs;
 
-  public Web(AccountMapper accounts, JdbcTemplate jdbc) {
+  public Web(AccountMapper accounts, JdbcTemplate jdbc, TabSessions tabs) {
     this.accounts = accounts;
     this.jdbc = jdbc;
+    this.tabs = tabs;
   }
 
   public static final BCryptPasswordEncoder ENCODER = new BCryptPasswordEncoder();
@@ -57,8 +59,9 @@ public class Web implements WebMvcConfigurer, HandlerInterceptor {
     res.setHeader("X-Content-Type-Options", "nosniff");
     if (!req.getMethod().equals("GET")) allow("1".equals(req.getHeader("X-Mingli")));
     if (Set.of("/api/health", "/api/auth/login").contains(req.getRequestURI())) return true;
-    var session = req.getSession(false);
-    Row r = session == null ? null : accounts.user((String) session.getAttribute("uid"));
+    String key = req.getHeader(TabSessions.HEADER);
+    String uid = key == null || req.getSession(false) == null ? null : tabs.resolve(key, now());
+    Row r = uid == null ? null : accounts.user(uid);
     if (r == null) throw new Problem(401, "LOGIN_REQUIRED", "请重新登录");
     req.setAttribute("user", user(r));
     return true;
@@ -79,13 +82,12 @@ public class Web implements WebMvcConfigurer, HandlerInterceptor {
   }
 
   @PostMapping("/auth/login")
-  public User login(@RequestBody JsonNode body, HttpServletRequest req) {
+  public User login(@RequestBody JsonNode body, HttpServletResponse res) {
     var r = accounts.login(str(body, "username"));
     if (r == null || !ENCODER.matches(str(body, "password"), r.s("password_hash")))
       throw new Problem(401, "BAD_LOGIN", "账号或密码错误");
-    if (req.getSession(false) != null) req.getSession().invalidate();
-    req.getSession(true).setAttribute("uid", r.s("user_id"));
     accounts.audit(r.s("user_id"), "LOGIN", r.s("user_id"), "OK");
+    res.setHeader(TabSessions.HEADER, tabs.login(r.s("user_id"), now()));
     return user(r);
   }
 
@@ -95,8 +97,8 @@ public class Web implements WebMvcConfigurer, HandlerInterceptor {
   }
 
   @PostMapping("/auth/logout")
-  public void logout(HttpSession session) {
-    session.invalidate();
+  public void logout(@RequestHeader(TabSessions.HEADER) String key) {
+    tabs.logout(key);
   }
 
   @GetMapping("/users")
@@ -134,14 +136,14 @@ public class Web implements WebMvcConfigurer, HandlerInterceptor {
   }
 
   @PostMapping("/auth/password")
-  public void change(@RequestAttribute User user, @RequestBody JsonNode body, HttpSession session) {
+  public void change(@RequestAttribute User user, @RequestBody JsonNode body) {
     var row = accounts.login(str(body, "username"));
     allow(
         row != null
             && user.id().equals(row.s("user_id"))
             && ENCODER.matches(str(body, "old"), row.s("password_hash")));
     accounts.password(user.id(), encode(str(body, "password")));
-    session.invalidate();
+    tabs.revokeUser(user.id());
   }
 }
 
